@@ -196,7 +196,8 @@ en:
         guides: "Setup guides"
         self_hosting: "Self‑hosting guide"
         live: "Built live on mcptask.online"
-        company: "JCHSoft"
+        company: "JchSoft"
+        company_url: "https://jchsoft.cz/en"
 
   sessions:
     new:

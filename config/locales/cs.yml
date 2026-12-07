@@ -253,7 +253,8 @@ cs:
         guides: "Návody k nastavení"
         self_hosting: "Návod k self‑hostingu"
         live: "Vzniká živě na mcptask.online"
-        company: "JCHSoft"
+        company: "JchSoft"
+        company_url: "https://jchsoft.cz/"
 
   sessions:
     new:

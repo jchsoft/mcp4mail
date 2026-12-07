@@ -31,16 +31,22 @@ class MarketingFooterTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "the footer keeps the design's split of two links and two statements" do
+  test "the footer links the project and keeps the licence as a statement" do
     get root_url
 
     assert_select "footer" do
       assert_select "a[href=?]", "https://github.com/jchsoft/mcp4mail", text: "GitHub"
       assert_select "a[href=?]", "https://mcptask.online/live", text: "Built live on mcptask.online"
       assert_select "span", text: "mcp4mail · MIT"
-      assert_select "span", text: "JCHSoft"
       assert_select "a", text: "mcp4mail · MIT", count: 0
-      assert_select "a", text: "JCHSoft", count: 0
+    end
+  end
+
+  test "the footer links the company to its site in the page's language" do
+    { en: "https://jchsoft.cz/en", cs: "https://jchsoft.cz/" }.each do |locale, url|
+      get root_url(locale: locale)
+
+      assert_select "footer a[href=?][target='_blank'][rel='noopener']", url, text: "JchSoft"
     end
   end
 
