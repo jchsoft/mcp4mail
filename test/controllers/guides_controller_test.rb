@@ -64,6 +64,27 @@ class GuidesControllerTest < ActionDispatch::IntegrationTest
     assert_select "section h2", "Teď ji připojte v mcp4mail"
   end
 
+  test "a guide renders in Czech under the cs locale, with the Workspace anchor in both languages" do
+    get guide_url("gmail", locale: "cs")
+
+    assert_select "html[lang=cs]"
+    assert_select "h1", "Gmail"
+    assert_select "meta[name=description][content*=?]", "heslo aplikace"
+    assert_select ".guide-prose h2", /Zapněte dvoufázové ověření/
+    assert_select "a[href=?]", guides_path, /Všechny návody/
+    assert_select "h3#for-the-google-workspace-administrator", "Pro správce Google Workspace"
+
+    get guide_url("gmail", locale: "en")
+
+    assert_select "h3#for-the-google-workspace-administrator", "For the Google Workspace administrator"
+  end
+
+  test "the guides index shows the Czech summaries under the cs locale" do
+    get guides_url(locale: "cs")
+
+    assert_select "a[href=?] p", guide_path("seznam"), /Zapněte ho v nastavení Seznamu/
+  end
+
   test "the sitemap lists the landing page, the guides index and every guide" do
     get sitemap_url
 
