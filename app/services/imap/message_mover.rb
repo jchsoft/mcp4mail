@@ -3,6 +3,7 @@ module Imap
   # index. The destination is a folder path, its readable name, or a special-use name
   # (Archive, Trash, ...). UID MOVE is used where the server has MOVE; otherwise the message
   # is copied, flagged \Deleted and removed with UID EXPUNGE, which touches nothing else.
+  # A connection lost once the move was sent raises UncertainWrite: it may have happened.
   class MessageMover
     Result = Struct.new(:folder, :moved, keyword_init: true)
 
@@ -30,15 +31,18 @@ module Imap
 
     def call
       account = message.mail_account
-      Connection.open(account) do |imap|
-        target = resolve(FolderLister.new(account).list(imap))
-        source = message.mail_folder
-        return Result.new(folder: target.name, moved: false) if target.name == source.name
+      UncertainWrite.guard do |write|
+        Connection.open(account) do |imap|
+          target = resolve(FolderLister.new(account).list(imap))
+          source = message.mail_folder
+          return Result.new(folder: target.name, moved: false) if target.name == source.name
 
-        select_source(imap)
-        assigned = transfer(imap, target.name)
-        reindex(target, assigned)
-        Result.new(folder: target.name, moved: true)
+          select_source(imap)
+          write.sent!
+          assigned = transfer(imap, target.name)
+          reindex(target, assigned)
+          Result.new(folder: target.name, moved: true)
+        end
       end
     end
 

@@ -58,6 +58,9 @@ class ConnectAiTest < ApplicationSystemTestCase
     fill_in "Password", with: "long-enough", match: :prefer_exact
     fill_in "Password confirmation", with: "long-enough"
     click_on "Create account"
+    # Wait for the sign-up to land before leaving the page: a visit right after
+    # the click cancelled the form submission on GitHub's runner (task #16477).
+    assert_selector "h1", text: "Add a mailbox"
 
     visit connect_ai_url
     assert_selector "#no-mailbox", text: "You have no mailbox yet"

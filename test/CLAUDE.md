@@ -42,6 +42,7 @@ Every failure is produced locally, never by reaching the network:
 - TLS against a plaintext endpoint: `FakeImapServer.tls_trap` answers in plaintext while the client expects TLS, so the handshake raises `OpenSSL::SSL::SSLError`.
 - A crash mid-sync: `drop_on_fetch_of: <uid>` closes the connection when that UID is fetched.
 - A server that refuses writes or folder creation: `refuse_store: true`, `namespace_prefix: "INBOX."`.
+- A slow server: `delays: { login: 2, move: 3, logout: 5 }` waits that many seconds before answering; a MOVE/COPY/STORE is done first and only its OK is late. Shrink the budgets with `stub_const(Imap::Connection, :TIMEOUT, 0.5)` rather than waiting 15 s.
 - Gmail over its usage limits: `over_limit: :connections` (LOGIN answers `NO [ALERT] Too many simultaneous connections`), `:bandwidth` (UID FETCH answers `NO ... exceeded command or bandwidth limits`), `:bye` (the same text as a BYE).
 
 ## System tests
@@ -52,6 +53,7 @@ Every failure is produced locally, never by reaching the network:
 - `ui.prefersReducedMotion = 1`: the hero chat mock then stays the finished conversation instead of playing, so screenshots, axe and layout measurements never catch it mid-animation. `hero_demo_test.rb` is the one test that drives a browser without it.
 - `intl.accept_languages = "en"`: pages follow `Accept-Language`, so the browser is pinned to English rather than the machine's locale. Test Czech by passing it in the URL: `visit root_url(locale: :cs)`.
 - `parallelize(workers: 1)` on GitHub (`GH_CI`), about one Firefox per 2.5 cores locally: eight Firefoxes at once dropped clicks and sign-ins. Under that local load `visit` is retried once on a geckodriver navigation timeout, and `open_activity_disclosure` re-requests a lazy activity frame whose first fetch never landed.
+- Every test starts on `/up` with the browser's cookies deleted, so a session (and its `locale`) cannot leak in from the previous test. After a form submit, assert the page it lands on before the next `visit`, or the visit can cancel the submission.
 - If `app/assets/builds/tailwind.css` is missing (e.g. after `bin/ci` clobbered it), the class builds it before running, so a single system file still runs against real CSS.
 
 **Narrow widths.** Headless Firefox will not make a window narrower than about 500 CSS px, so a resized "375px" test really measures 500px. `landing_responsive_test.rb` and `hitch_screens_phone_test.rb` load the page inside an iframe `#viewport` of the exact width instead: an iframe is its own viewport, so `vw`, `clamp()` and media queries resolve against 375. Use that pattern for anything below ~500px.

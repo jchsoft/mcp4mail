@@ -41,7 +41,7 @@ module McpTools
       rescue Net::IMAP::NoResponseError, Net::IMAP::BadResponseError => e
         Hitch::MCP::Result.error("The mail server refused the move to Trash: #{e.message}")
       rescue Net::IMAP::Error, IOError, Timeout::Error, SocketError, SystemCallError => e
-        Hitch::MCP::Result.error("Could not reach the mail server (#{e.message}). Try again.")
+        unreachable(e)
       end
   end
 end

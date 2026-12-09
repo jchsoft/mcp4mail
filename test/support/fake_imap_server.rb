@@ -22,6 +22,11 @@
 # with "[ALERT] Too many simultaneous connections", `:bandwidth` answers every UID FETCH with a
 # NO "Account exceeded command or bandwidth limits", and `:bye` sends that text as a BYE on the
 # first UID FETCH and hangs up.
+#
+# `delays:` makes the server slow, the way Gmail is: it maps a command ("LOGIN", "MOVE", "COPY",
+# "STORE", "LOGOUT") to the seconds it waits before answering. A MOVE, COPY or STORE is carried
+# out first and only its tagged OK is late, so a client that gives up meanwhile has still
+# changed the mailbox.
 class FakeImapServer
   GMAIL_CAPABILITIES = "IMAP4rev1 UIDPLUS MOVE X-GM-EXT-1 XLIST"
   GMAIL_ALL_MAIL = "[Gmail]/All Mail"
@@ -38,7 +43,7 @@ class FakeImapServer
 
   attr_reader :port, :fetched_uid_sets, :commands
 
-  def initialize(capabilities: "IMAP4rev1", login_ok: true, folders: [], use_xlist: false, mailboxes: {}, drop_on_fetch_of: nil, namespace_prefix: nil, refuse_store: false, gmail: false, over_limit: nil, delimiter: "/")
+  def initialize(capabilities: "IMAP4rev1", login_ok: true, folders: [], use_xlist: false, mailboxes: {}, drop_on_fetch_of: nil, namespace_prefix: nil, refuse_store: false, gmail: false, over_limit: nil, delimiter: "/", delays: {})
     @server = TCPServer.new("127.0.0.1", 0)
     @port = @server.addr[1]
     @gmail = gmail
@@ -55,6 +60,7 @@ class FakeImapServer
     @delimiter = delimiter
     @refuse_store = refuse_store
     @over_limit = over_limit
+    @delays = delays.transform_keys { it.to_s.upcase }
     @thread = nil
   end
 
@@ -165,6 +171,7 @@ class FakeImapServer
         socket.write("* CAPABILITY #{@capabilities}\r\n")
         socket.write("#{tag} OK CAPABILITY completed\r\n")
       when "LOGIN"
+        pause("LOGIN")
         if @over_limit == :connections
           socket.write("#{tag} NO [ALERT] Too many simultaneous connections. (Failure)\r\n")
         elsif @login_ok
@@ -280,6 +287,7 @@ class FakeImapServer
               end
             end
             code = "[COPYUID #{destination[:uidvalidity]} #{matched.join(",")} #{assigned.join(",")}]"
+            pause(subcommand)
             if subcommand.upcase == "MOVE"
               socket.write("* OK #{code}\r\n")
               socket.write("#{tag} OK MOVE completed\r\n")
@@ -300,6 +308,7 @@ class FakeImapServer
               # Gmail keeps one set of flags per message, whatever label it is read through.
               @mailboxes.each_value { |box| box[:messages].each { |m| m[:flags] = message[:flags] if m != message && gmail_msgid(m) == gmail_msgid(message) } } if @gmail
             end
+            pause("STORE")
             socket.write("#{tag} OK STORE completed\r\n")
           end
         when "EXPUNGE"
@@ -310,6 +319,7 @@ class FakeImapServer
           socket.write("#{tag} BAD unknown command\r\n")
         end
       when "LOGOUT"
+        pause("LOGOUT")
         socket.write("* BYE logging out\r\n")
         socket.write("#{tag} OK LOGOUT completed\r\n")
         break
@@ -321,6 +331,11 @@ class FakeImapServer
     nil
   ensure
     socket&.close
+  end
+
+  def pause(command)
+    seconds = @delays[command.upcase]
+    sleep(seconds) if seconds
   end
 
   def unquote(value)
