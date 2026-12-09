@@ -81,6 +81,46 @@ class Imap::ConnectionTest < ActiveSupport::TestCase
     server&.stop
   end
 
+  test "LOGIN has its own budget, so a slow login leaves the commands their whole timeout" do
+    server = FakeImapServer.new(delays: { login: 0.6 }).start
+    account = build_account(port: server.port)
+
+    result = stub_const(Imap::Connection, :LOGIN_TIMEOUT, 1) do
+      stub_const(Imap::Connection, :TIMEOUT, 0.5) { Imap::Connection.open(account) { |imap| sleep 0.3; imap.capability } }
+    end
+
+    assert_includes result, "IMAP4rev1"
+  ensure
+    server&.stop
+  end
+
+  test "a login that stalls past LOGIN_TIMEOUT raises Timeout::Error and records it" do
+    server = FakeImapServer.new(delays: { login: 2 }).start
+    account = build_account(port: server.port)
+
+    stub_const(Imap::Connection, :LOGIN_TIMEOUT, 0.3) do
+      assert_raises(Timeout::Error) { Imap::Connection.open(account) { flunk } }
+    end
+    assert account.reload.last_error.present?
+  ensure
+    server&.stop
+  end
+
+  test "a stalled LOGOUT is cut off and does not extend the call" do
+    server = FakeImapServer.new(delays: { logout: 5 }).start
+    account = build_account(port: server.port)
+
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    result = stub_const(Imap::Connection, :LOGOUT_TIMEOUT, 0.2) { Imap::Connection.open(account) { :done } }
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+    assert_equal :done, result
+    assert_operator elapsed, :<, 2
+    assert account.reload.last_connected_at.present?
+  ensure
+    server&.stop
+  end
+
   test "refuses a saved mailbox on an internal host, records it and reports it" do
     account = users(:one).mail_accounts.create!(host: "10.0.0.5", port: 993, username: "bob", password: "app-password", display_name: "Fake")
     reports = nil

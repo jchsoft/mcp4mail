@@ -34,6 +34,11 @@ module McpTools
     SERVICE_LIMITED = "Gmail temporarily limited access to this mailbox (too many simultaneous connections, " \
       "or today's download limit is used up). Nothing is wrong with the mailbox; try again later."
 
+    # What the model reads when the server dropped the connection after a write went out: the
+    # change may be done, so retrying blindly could do it twice (or act on a stale id).
+    UNCERTAIN_WRITE = "The mail server did not confirm this change in time, so it may already have happened. " \
+      "Do not repeat it yet: check with search_messages or list_folders first. The index is being refreshed now."
+
     USER_CALLS =McpQuota.new("tool-calls", to: 240, within: 1.minute)
 
     class << self
@@ -109,7 +114,7 @@ module McpTools
     end
 
     def invoke
-      started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      started_at = @started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       outcome = "error"
 
       if self.class.write_tool? && !mail_account.writable?
@@ -135,6 +140,10 @@ module McpTools
       Hitch::MCP::Result.error(exhausted.message)
     rescue Imap::ServiceLimited
       Hitch::MCP::Result.error(SERVICE_LIMITED)
+    rescue Imap::UncertainWrite => uncertain
+      report_write_failure(uncertain)
+      MailAccountSyncJob.perform_later(mail_account)
+      Hitch::MCP::Result.error(UNCERTAIN_WRITE)
     ensure
       mail_account_id = @mail_account&.id || arguments["account_id"]
       McpAuditEvent.record!(
@@ -152,6 +161,20 @@ module McpTools
       def permission_denied_message
         "This mailbox does not let the AI #{PERMISSION_ACTIONS.fetch(self.class.permission)}. " \
           "The owner can allow it in mcp4mail under Mail accounts."
+      end
+
+      # A tool's answer to a connection that failed before anything was sent. A write tool that
+      # timed out is also reported, so the operator sees how often a server (Gmail) is too slow.
+      def unreachable(error)
+        report_write_failure(error) if self.class.write_tool? && error.is_a?(Timeout::Error)
+        Hitch::MCP::Result.error("Could not reach the mail server (#{error.message}). Try again.")
+      end
+
+      def report_write_failure(error)
+        elapsed_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - @started_at) * 1000).round
+        data = { tool: self.class.tool_name, mail_account_id: mail_account.id, host: mail_account.host, elapsed_ms: }
+        Rails.logger.warn("[#{self.class.name}] write failed #{data.to_json}: #{error.class}: #{error.message}")
+        ExceptionNotifier.notify_exception(error, data:)
       end
 
       def call

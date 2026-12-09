@@ -11,9 +11,9 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
 
   teardown { @server&.stop }
 
-  def start_server(capabilities: "IMAP4rev1 UIDPLUS MOVE", delimiter: "/")
+  def start_server(capabilities: "IMAP4rev1 UIDPLUS MOVE", delimiter: "/", delays: {})
     @server = FakeImapServer.new(
-      capabilities:, mailboxes: @mailboxes, delimiter:,
+      capabilities:, mailboxes: @mailboxes, delimiter:, delays:,
       folders: [ { name: "INBOX" }, { name: "Archive", attrs: %w[Archive] }, { name: "Trash", attrs: %w[Trash] } ]
     ).start
     @account = users(:one).mail_accounts.create!(host: "127.0.0.1", port: @server.port, ssl: false, username: "bob", password: "fixture-app-password", writable: true)
@@ -35,6 +35,39 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
     assert_equal [ 1 ], @mailboxes["Archive"][:messages].map { |m| m[:uid] }
     assert_equal [ 2 ], @mailboxes["INBOX"][:messages].map { |m| m[:uid] }
     assert_equal [ @archive, 1, 222 ], row.reload.then { |r| [ r.mail_folder, r.uid, r.uidvalidity ] }
+  end
+
+  test "a slow login does not eat the time a slow move needs" do
+    start_server(delays: { login: 0.6, move: 0.6 })
+    row = build_message
+
+    result = stub_const(Imap::Connection, :LOGIN_TIMEOUT, 1) { stub_const(Imap::Connection, :TIMEOUT, 1) { Imap::MessageMover.call(row, to: "Archive") } }
+
+    assert result.moved
+    assert_equal @archive, row.reload.mail_folder
+  end
+
+  test "a timeout after the move went out raises UncertainWrite, and the server did move it" do
+    start_server(delays: { move: 2 })
+    row = build_message
+
+    error = stub_const(Imap::Connection, :TIMEOUT, 0.5) do
+      assert_raises(Imap::UncertainWrite) { Imap::MessageMover.call(row, to: "Archive") }
+    end
+
+    assert_kind_of Timeout::Error, error.cause
+    assert_equal [ 1 ], @mailboxes["Archive"][:messages].map { |m| m[:uid] }
+    assert_equal @inbox, row.reload.mail_folder
+  end
+
+  test "a timeout before the move went out is a plain timeout" do
+    start_server(delays: { login: 2 })
+    row = build_message
+
+    stub_const(Imap::Connection, :LOGIN_TIMEOUT, 0.5) do
+      assert_raises(Timeout::Error) { Imap::MessageMover.call(row, to: "Archive") }
+    end
+    assert_empty @mailboxes["Archive"][:messages]
   end
 
   test "finds the destination by special-use name or readable name, case-insensitively" do
