@@ -135,6 +135,18 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # at the size driven_by asked for.
   setup { page.current_window.resize_to(1400, 1400) }
 
+  # Capybara's reset deletes the cookies of whatever page the browser is on when
+  # the previous test ends, and a response still in flight from that test can set
+  # the session cookie again after the delete. On GitHub's runner the next test
+  # then opened /session/new in Czech, the session still carrying locale=cs from
+  # a Czech test, and could not find the English placeholder (task #16477, main
+  # at cc87043). Every test starts on our own host with no cookies: /up is the
+  # health check, which never touches the session.
+  setup do
+    visit rails_health_check_path
+    page.driver.browser.manage.delete_all_cookies
+  end
+
   # Firefox reads prefers-reduced-motion from a profile preference a running
   # session cannot flip, so motion needs a browser of its own. The name keeps
   # Capybara from handing back the reduced-motion driver registered above.
