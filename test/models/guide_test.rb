@@ -48,6 +48,56 @@ class GuideTest < ActiveSupport::TestCase
     assert_includes html, "POP and IMAP access"
   end
 
+  test "the Czech file is picked under the cs locale" do
+    guide = I18n.with_locale(:cs) { Guide.find("gmail") }
+
+    assert_equal "gmail", guide.provider
+    assert_match "heslo aplikace", guide.summary
+    assert_includes guide.html, "Zapněte dvoufázové ověření"
+  end
+
+  test "the English file is the fallback when a guide has no file for the locale" do
+    guide = Tempfile.create([ "guide", ".md" ]) do |file|
+      file.write("---\ntitle: Example\nprovider: example\nimap_host: imap.example.com\n---\n## Only English\n")
+      file.flush
+      Guide.from_file(file.path, locale: :cs)
+    end
+
+    assert_equal "Example", guide.title
+    assert_includes guide.html, "Only English"
+  end
+
+  test "every guide has a Czech file that translates the text and keeps the facts" do
+    english = I18n.with_locale(:en) { Guide.all }
+    czech = I18n.with_locale(:cs) { Guide.all }
+
+    assert_equal english.map(&:provider), czech.map(&:provider)
+    english.zip(czech).each do |en, cs|
+      assert Guide::CONTENT_DIR.join("#{en.provider}.cs.md").exist?, "#{en.provider} has no Czech file"
+      assert_equal [ en.imap_host, en.needs_app_password?, en.order ], [ cs.imap_host, cs.needs_app_password?, cs.order ], en.provider
+      assert_not_equal en.body, cs.body, "#{en.provider}.cs.md is not translated"
+      assert_not_equal en.summary, cs.summary, "#{en.provider}.cs.md has no Czech summary"
+    end
+  end
+
+  test "a translation may not carry the facts, so they cannot drift between languages" do
+    Dir.mktmpdir do |dir|
+      File.write("#{dir}/example.md", "---\ntitle: Example\nprovider: example\nimap_host: imap.example.com\n---\nBody\n")
+      File.write("#{dir}/example.cs.md", "---\ntitle: Příklad\nimap_host: imap.example.cz\n---\nTělo\n")
+
+      error = assert_raises(ArgumentError) { Guide.from_file("#{dir}/example.md", locale: :cs) }
+      assert_match "imap_host", error.message
+    end
+  end
+
+  test "the Workspace administrator heading keeps its anchor in both languages" do
+    %i[en cs].each do |locale|
+      html = I18n.with_locale(locale) { Guide.find("gmail").html }
+
+      assert_includes html, 'id="for-the-google-workspace-administrator"', "#{locale} lost the anchor"
+    end
+  end
+
   test "an unknown provider raises RecordNotFound" do
     assert_raises(ActiveRecord::RecordNotFound) { Guide.find("nope") }
   end
