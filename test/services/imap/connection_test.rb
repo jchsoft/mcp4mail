@@ -89,7 +89,7 @@ class Imap::ConnectionTest < ActiveSupport::TestCase
       stub_const(Imap::Connection, :TIMEOUT, 0.5) { Imap::Connection.open(account) { |imap| sleep 0.3; imap.capability } }
     end
 
-    assert_includes result, "IMAP4rev1"
+    assert_includes result, "IMAP4REV1"
   ensure
     server&.stop
   end

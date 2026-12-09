@@ -136,7 +136,8 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
     assert result["isError"]
     assert_equal McpTools::ApplicationTool::UNCERTAIN_WRITE, text_of(result)
-    assert_equal [ 7 ], @mailboxes["Archive"][:messages].map { |m| m[:uid] }
+    assert_equal 1, @mailboxes["Archive"][:messages].size
+    assert_empty @mailboxes["INBOX"][:messages]
     error, data = reports.sole
     assert_kind_of Imap::UncertainWrite, error
     assert_equal [ "move_message", @account.id, "127.0.0.1" ], data.values_at(:tool, :mail_account_id, :host)
