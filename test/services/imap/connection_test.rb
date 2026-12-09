@@ -82,11 +82,11 @@ class Imap::ConnectionTest < ActiveSupport::TestCase
   end
 
   test "LOGIN has its own budget, so a slow login leaves the commands their whole timeout" do
-    server = FakeImapServer.new(delays: { login: 0.6 }).start
+    server = FakeImapServer.new(delays: { login: 1.2 }).start
     account = build_account(port: server.port)
 
-    result = stub_const(Imap::Connection, :LOGIN_TIMEOUT, 1) do
-      stub_const(Imap::Connection, :TIMEOUT, 0.5) { Imap::Connection.open(account) { |imap| sleep 0.3; imap.capability } }
+    result = stub_const(Imap::Connection, :LOGIN_TIMEOUT, 2) do
+      stub_const(Imap::Connection, :TIMEOUT, 1) { Imap::Connection.open(account) { |imap| sleep 0.3; imap.capability } }
     end
 
     assert_includes result, "IMAP4REV1"

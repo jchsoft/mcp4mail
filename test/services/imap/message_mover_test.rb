@@ -38,10 +38,11 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
   end
 
   test "a slow login does not eat the time a slow move needs" do
-    start_server(delays: { login: 0.6, move: 0.6 })
+    start_server(delays: { login: 1.2, move: 1.2 })
     row = build_message
 
-    result = stub_const(Imap::Connection, :LOGIN_TIMEOUT, 1) { stub_const(Imap::Connection, :TIMEOUT, 1) { Imap::MessageMover.call(row, to: "Archive") } }
+    # Together they take longer than either budget, so this needs one budget per phase.
+    result = stub_const(Imap::Connection, :LOGIN_TIMEOUT, 2) { stub_const(Imap::Connection, :TIMEOUT, 2) { Imap::MessageMover.call(row, to: "Archive") } }
 
     assert result.moved
     assert_equal @archive, row.reload.mail_folder
