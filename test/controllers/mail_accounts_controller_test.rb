@@ -144,8 +144,9 @@ class MailAccountsControllerTest < ActionDispatch::IntegrationTest
       post mail_accounts_path(locale: :cs), params: detection_params(email_address: "bob@gmail.com")
     end
 
-    assert_select "#detection-error", /Vytvořte si heslo pro aplikace na myaccount.google.com\/apppasswords/
-    assert_select "#detection-error a[href='#{guide_path(:gmail, anchor: "for-the-google-workspace-administrator")}']", "ho musí povolit správce"
+    assert_select "#detection-error", /Vytvořte si heslo pro aplikace na myaccount.google.com\/apppasswords a zadejte ho sem/
+    assert_select "#detection-error a[href='#{guide_path(:gmail, anchor: "for-the-google-workspace-administrator")}']", "návod pro správce"
+    assert_select "#detection-error", /Pokud vám Google napíše „Nastavení, které hledáte, pro váš účet není k dispozici.“, zapněte si nejdřív dvoufázové ověření/
   end
 
   test "create gives the Gmail hint when Gmail was picked for an address on another domain" do
