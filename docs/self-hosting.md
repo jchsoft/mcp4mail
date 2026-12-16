@@ -34,7 +34,7 @@ Then open your public URL, create an account, connect a mailbox and follow the *
 | `ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT` | recommended | Generated together with the primary key. |
 | `MCP4MAIL_DATABASE_HOST` | outside Compose | PostgreSQL host; Compose sets it to `db`. Empty means the local socket. |
 | `MCP4MAIL_PORT` | no | Host port the app is published on (Compose only). Default `8080`. |
-| `SOLID_QUEUE_IN_PUMA` | no | Run background jobs inside the web process. Compose sets it. |
+| `SOLID_QUEUE_IN_PUMA` | no | Run background jobs as threads inside the web process. Compose sets it. `JOB_CONCURRENCY` then has no effect. |
 | `RAILS_LOG_LEVEL` | no | Default `info`. |
 | `EXCEPTION_NOTIFICATION_RECIPIENTS` | no | Where error emails go. Default `chmel@jchsoft.cz`. See [Email](#email). |
 | `MCP4MAIL_ALLOW_PRIVATE_MAIL_HOSTS` | no | `true` lets a mailbox use a mail server on loopback or a private network (a Dovecot next to mcp4mail). Default off. See [Security notes](#security-notes). |
