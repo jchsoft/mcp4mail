@@ -2,7 +2,7 @@
 name: mcptask-read
 description: "Read mcptask.online pieces and return a COMPACT summary instead of raw MCP JSON. ALWAYS prefer this skill over calling the `mcp__mcptask-online__Get*`/`List*` read tools directly — raw piece payloads can be 2-10KB each and accumulate fast in the parent session. Use when the user says 'load task #N', 'load piece #N', 'story #N', 'next task', 'piece details', 'list pieces', 'download attachment', 'who am I', references an mcptask.online piece by ID, or any time you would otherwise read from the `mcptask-online` MCP server. Skill runs in a forked context — raw JSON never reaches the parent."
 context: fork
-allowed-tools: mcp__mcptask-online__GetPieceTool, mcp__mcptask-online__GetNextTaskTool, mcp__mcptask-online__GetCurrentUserTool, mcp__mcptask-online__ListPiecesTool, mcp__mcptask-online__GetPieceEffortsTool, mcp__mcptask-online__GetAttachmentTool, mcp__mcptask-online__GetProjectTool, mcp__mcptask-online__GetProjectTreeTool, mcp__mcptask-online__ListProjectsTool, mcp__mcptask-online__GetUsageGuideTool, ToolSearch, Bash, Read
+allowed-tools: mcp__mcptask-online__GetPieceTool, mcp__mcptask-online__GetNextTaskTool, mcp__mcptask-online__GetCurrentUserTool, mcp__mcptask-online__ListPiecesTool, mcp__mcptask-online__SearchPiecesTool, mcp__mcptask-online__GetPieceEffortsTool, mcp__mcptask-online__GetAttachmentTool, mcp__mcptask-online__GetProjectTool, mcp__mcptask-online__GetProjectTreeTool, mcp__mcptask-online__ListProjectsTool, mcp__mcptask-online__GetUsageGuideTool, ToolSearch, Bash, Read
 ---
 
 # mcptask.online Read Skill
@@ -56,7 +56,8 @@ MCP server key in `.mcp.json` is `mcptask-online`, reached over Streamable HTTP 
 |------|------|---------|
 | `mcp__mcptask-online__GetPieceTool` | `account_code*`, `piece_relative_id*` | Piece details + attachments + subtasks |
 | `mcp__mcptask-online__GetNextTaskTool` | `account_code*`, `project_relative_id` | Next most urgent task |
-| `mcp__mcptask-online__ListPiecesTool` | `account_code*`, `page`, `size` | Paginated list of doable pieces |
+| `mcp__mcptask-online__ListPiecesTool` | `account_code*`, `page`, `size` | Paginated list of ALL doable pieces, unfiltered — only for a full walk |
+| `mcp__mcptask-online__SearchPiecesTool` | `account_code*`, `project_relative_id*`, `states` (`open` = not completed/approved), `piece_types`, `task_type_codes`, `assigned_user_id` (0 = unassigned), `author_user_id`, `query`, `parent_relative_id`, `updated_since`, `created_since`, `sort`, `page`, `size`, `include_description` | Filtered pieces of ONE project + `counts_by_state`. **Prefer it to ListPiecesTool for any filtered question** |
 | `mcp__mcptask-online__GetPieceEffortsTool` | `account_code*`, `piece_relative_id*` | Effort history (last 50) |
 | `mcp__mcptask-online__GetAttachmentTool` | `account_code*`, `piece_relative_id*`, `attachment_relative_id*` | Attachment metadata + direct download URL |
 | `mcp__mcptask-online__GetCurrentUserTool` | — | Current user info + working hours |
@@ -112,9 +113,18 @@ Extract only what the caller needs. Use the matching template below.
 - **Project**: {project_name} (#{project_relative_id})
 - **Duration best**: {duration_best_hours}h | **Worked**: {real_duration_hours}h
 - **Internal id**: {id} | **Relative id**: {relative_id}
+- **Parent**: #{parent_relative_id} {parent name, when known} — or "none"
 
 ### Description
-{first 500 chars; truncate longer with "…"}
+{see "Description length" below — in full for the piece being worked on}
+
+### Blocked by ({count})
+- #{relative_id} {name} [{state}] approved={approved}
+(every entry of `blocked_by`; emit `### Blocked by (0)` when empty)
+
+### Blocking ({count})
+- #{relative_id} {name} [{state}] approved={approved}
+(every entry of `blocking`; emit `### Blocking (0)` when empty)
 
 ### Subtasks ({count})
 - #{rel_id} {name} [{state}] {progress}%
@@ -131,9 +141,16 @@ When `with_attachments=false` is in args, replace the `### Attachments` block wi
 (include up to 3 directly relevant to the current task, 1 line each)
 ```
 
+**The parent is context, not decoration.** When the piece is a Task whose parent is a Story (or any piece with a parent) and its description does not say why the work is needed, end the summary with the line `→ Load the parent #{parent_relative_id}: the reason for this task lives there.` The caller then loads it with this skill. A subtask read without its Story loses the part of the assignment the Story carries.
+
+#### Description length
+
+- **The piece being worked on gets its description IN FULL** — the piece named in the request (`load task #N`, `piece #N`, `story #N`) and the one `GetNextTaskTool` returned. Never truncate it, never paraphrase it: it is the assignment, and a cut assignment is a different one. Code listings in it stay too: in an assignment they are usually the spec.
+- **Every other piece is truncated to its first 500 characters** with "…": entries of a list or search result, subtasks, blockers. A parent loaded with its own `load piece` request is that request's piece, so its description comes in full.
+
 ### Next task
 
-Same template as piece details, for the piece `GetNextTaskTool` returned.
+Same template as piece details, for the piece `GetNextTaskTool` returned — its description in full.
 
 ### Pieces list
 
@@ -188,9 +205,9 @@ The parent only needs actionable signal. Drop:
 - Full message threads (only include 1-3 lines if relevant to the active task)
 - Internal DB metadata (`created_at`, `updated_at`, soft-delete flags, audit fields) unless requested
 - Nested duplicate fields (e.g. `project_id` + full `project` object — pick one)
-- Locale YAML blobs, full code listings inside descriptions
+- Locale YAML blobs, full code listings inside descriptions of pieces OTHER than the one being worked on
 
-Keep descriptions under 500 chars in the summary; the parent can ask for the full one explicitly if needed.
+Descriptions follow "Description length" above: in full for the piece being worked on, under 500 chars for every other piece.
 
 ## Error handling
 
