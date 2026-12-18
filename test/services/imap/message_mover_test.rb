@@ -1,6 +1,8 @@
 require "test_helper"
 
 class Imap::MessageMoverTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
+
   setup do
     @mailboxes = {
       "INBOX" => { uidvalidity: 111, messages: [ { uid: 1, flags: [] }, { uid: 2, flags: [] } ] },
@@ -90,26 +92,32 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
     assert_equal 2, @mailboxes["INBOX"][:messages].size
   end
 
-  test "destroys the local row when the destination folder is not indexed yet" do
+  test "keeps the row and queues a sync when the destination folder is not indexed yet; the sync re-keys it" do
+    @mailboxes["INBOX"][:messages].first[:envelope] = { message_id: "<moved@example.com>" }
     start_server
     @archive.destroy!
-    row = build_message
+    @inbox.update!(last_synced_uid: 2, last_synced_at: 1.hour.ago)
+    row = @account.mail_messages.create!(mail_folder: @inbox, uid: 1, uidvalidity: 111, message_id: "<moved@example.com>")
 
-    result = Imap::MessageMover.call(row, to: "Archive")
-
-    assert_nil result.id
-    assert_not MailMessage.exists?(row.id)
+    result = nil
+    assert_enqueued_with(job: MailAccountSyncJob, args: [ @account ]) { result = Imap::MessageMover.call(row, to: "Archive") }
+    assert_equal row.id, result.id
     assert_equal 1, @mailboxes["Archive"][:messages].size
+
+    Imap::MessageSync.call(@account)
+
+    assert_equal [ "Archive", 1 ], row.reload.then { |r| [ r.mail_folder.name, r.uid ] }
+    assert_equal 1, @account.mail_messages.where(message_id: "<moved@example.com>").count
   end
 
-  test "destroys the local row when the destination UIDVALIDITY differs from the indexed one" do
+  test "keeps the row and queues a sync when the destination UIDVALIDITY differs from the indexed one" do
     start_server
     @archive.update!(uidvalidity: 999)
     row = build_message
 
-    Imap::MessageMover.call(row, to: "Archive")
+    assert_enqueued_with(job: MailAccountSyncJob, args: [ @account ]) { Imap::MessageMover.call(row, to: "Archive") }
 
-    assert_not MailMessage.exists?(row.id)
+    assert_equal [ @inbox, 1 ], row.reload.then { |r| [ r.mail_folder, r.uid ] }
   end
 
   test "without MOVE it copies, flags \\Deleted and expunges just that UID" do

@@ -10,8 +10,8 @@ module McpTools
       Move one message to another folder of the same mailbox. Give the message id from
       search_messages and the destination as a folder path or name from list_folders, or a
       special-use name such as Archive. The result's id is the message's id from then on,
-      usually the one it had; when it is null the message gets a new id at the next index
-      refresh, so find it with search_messages before touching it again. On Gmail folders are
+      usually the one it had; when it is null (Gmail, the destination label already holds the
+      message) find it with search_messages before touching it again. On Gmail folders are
       labels: moving a message out of a label removes that label only, and it stays in All Mail
       and in its other labels.
     TEXT

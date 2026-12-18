@@ -182,11 +182,11 @@ module McpTools
       end
 
       # A message id that is none of the caller's messages. An id lives as long as its index row:
-      # a message moved or deleted in a mail client is indexed again under a new id, or not at
-      # all, so retrying the same id never helps.
+      # a message moved in a mail client keeps it, one deleted there loses it, so retrying the
+      # same id never helps.
       def message_not_found(id)
-        "No message with id #{id} in your mailboxes. A message moved or deleted in a mail client " \
-          "gets a new id or is gone: run search_messages again for current ids rather than retrying this one."
+        "No message with id #{id} in your mailboxes. It was deleted, or never was one of yours: " \
+          "run search_messages again for current ids rather than retrying this one."
       end
 
       # A tool's answer to a connection that failed before anything was sent. A write tool that

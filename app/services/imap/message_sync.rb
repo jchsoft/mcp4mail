@@ -19,6 +19,16 @@ module Imap
   # per label, so searching a folder still finds it. Skipping All Mail outright would lose
   # archived mail; collapsing every label into one row would break folder search.
   # Servers without X-GM-EXT-1 (e.g. Dovecot's virtual \All) are synced folder by folder as before.
+  #
+  # A message the owner moves in their own mail client vanishes from one folder and turns up in
+  # another under a new UID. Its row keeps its id, because an AI may still hold that id from an
+  # earlier search. Rows whose UID vanished are not deleted on the spot but collected for the
+  # whole run; at the end each is matched with a row indexed since its folder was last seen
+  # intact - by X-GM-MSGID on Gmail, by Message-ID elsewhere, size and INTERNALDATE breaking
+  # ties - and takes over that row's place. Only a vanished row with no such match is deleted:
+  # the message is really gone. Folders are synced one after another, so the source folder may
+  # be refreshed before or after the destination imports the message; collecting first and
+  # matching last works in either order.
   class MessageSync
     BATCH_SIZE = 200
 
@@ -47,6 +57,8 @@ module Imap
     end
 
     def call
+      @started_at = Time.current
+      @vanished = {}
       Connection.open(mail_account, timeout: timeout) do |imap|
         @gmail = imap.capability.include?("X-GM-EXT-1")
         folders_to_sync(FolderLister.new(mail_account).list(imap)).each do |remote_folder|
@@ -54,6 +66,8 @@ module Imap
         end
       end
       result
+    ensure
+      adopt_moved_messages
     end
 
     private
@@ -114,21 +128,59 @@ module Imap
       end
     end
 
-# Mail read, flagged or deleted in the owner's own client after it was indexed: re-read FLAGS of
-# every message indexed before this run, follow the changes and drop rows the server no longer has.
-# Messages imported by this run are skipped, their flags are fresh. A Gmail message under several
-# labels is refreshed through each label's own folder, so all its copies end up with the same flags.
-def refresh_indexed_messages(imap, folder, up_to_uid)
-  stored = folder.mail_messages.where(uidvalidity: folder.uidvalidity, uid: ..up_to_uid).order(:uid).pluck(:uid, :flags).to_h
-  stored.keys.each_slice(batch_size) do |batch|
-    current = Array(imap.uid_fetch(batch, "FLAGS")).to_h { |data| [ data.uid, Array(data.flags).map(&:to_s) ] }
-    gone = batch - current.keys
-    folder.mail_messages.where(uidvalidity: folder.uidvalidity, uid: gone).delete_all if gone.any?
-    current.reject { |uid, flags| stored[uid] == flags }.group_by { |_, flags| flags }.each do |flags, changed|
-      folder.mail_messages.where(uidvalidity: folder.uidvalidity, uid: changed.map(&:first)).update_all(flags: flags)
+    # Mail read, flagged or deleted in the owner's own client after it was indexed: re-read FLAGS of
+    # every message indexed before this run and follow the changes. Rows the server no longer has are
+    # set aside for #adopt_moved_messages, which tells a moved message from a deleted one.
+    # Messages imported by this run are skipped, their flags are fresh. A Gmail message under several
+    # labels is refreshed through each label's own folder, so all its copies end up with the same flags.
+    def refresh_indexed_messages(imap, folder, up_to_uid)
+      stored = folder.mail_messages.where(uidvalidity: folder.uidvalidity, uid: ..up_to_uid).order(:uid).pluck(:uid, :flags).to_h
+      stored.keys.each_slice(batch_size) do |batch|
+        current = Array(imap.uid_fetch(batch, "FLAGS")).to_h { |data| [ data.uid, Array(data.flags).map(&:to_s) ] }
+        gone = batch - current.keys
+        set_aside(folder.mail_messages.where(uidvalidity: folder.uidvalidity, uid: gone), since: folder.last_synced_at) if gone.any?
+        current.reject { |uid, flags| stored[uid] == flags }.group_by { |_, flags| flags }.each do |flags, changed|
+          folder.mail_messages.where(uidvalidity: folder.uidvalidity, uid: changed.map(&:first)).update_all(flags: flags)
+        end
+      end
     end
-  end
-end
+
+    # Rows of messages that left their folder. Each remembers since when the message may have
+    # turned up elsewhere: the last time its folder was seen with it, or the start of this run.
+    def set_aside(rows, since:)
+      rows.pluck(:id).each { |id| @vanished[id] ||= since || @started_at }
+    end
+
+    # A vanished row takes over the place of the row its message got in another folder, so its id
+    # stays valid, and that newer row is dropped. A vanished row without a successor is deleted.
+    def adopt_moved_messages
+      return if @vanished.blank?
+
+      MailMessage.where(id: @vanished.keys).order(:id).each do |row|
+        MailMessage.transaction do
+          successor = successor_of(row)
+          if successor
+            successor.delete
+            row.update_columns(successor.attributes.except("id", "created_at"))
+          else
+            row.delete
+          end
+        end
+      end
+      @vanished = {}
+    end
+
+    # The row indexed since the vanished row's folder was last seen with it that holds the same
+    # message, preferring one of the same size and INTERNALDATE.
+    def successor_of(row)
+      key = if row.gm_msgid then { gm_msgid: row.gm_msgid }
+      elsif row.message_id.present? then { message_id: row.message_id }
+      end
+      return nil unless key
+
+      candidates = mail_account.mail_messages.where(key).where.not(id: @vanished.keys).where(created_at: @vanished[row.id]..)
+      candidates.min_by { |candidate| [ -[ candidate.size == row.size, candidate.internal_date == row.internal_date ].count(true), candidate.id ] }
+    end
 
     def fetch_attrs
       gmail ? MessageHeaders::FETCH_ATTRS + [ "X-GM-MSGID" ] : MessageHeaders::FETCH_ATTRS
@@ -146,14 +198,18 @@ end
     end
 
     # Rows and cursor are committed together, so the cursor never runs ahead of the index.
+    # Timestamps come from the app clock, not the transaction's, so #successor_of can compare
+    # created_at with a folder's last_synced_at.
     def store_batch(folder, rows, last_uid)
+      now = Time.current
+      rows = rows.map { |row| row.merge(created_at: now, updated_at: now) }
       MailFolder.transaction do
         rows = dedupe_gmail(folder, rows) if gmail
         if rows.any?
           MailMessage.upsert_all(
             rows,
             unique_by: %i[mail_folder_id uidvalidity uid],
-            update_only: rows.first.keys - %i[mail_account_id mail_folder_id uidvalidity uid]
+            update_only: rows.first.keys - %i[mail_account_id mail_folder_id uidvalidity uid created_at]
           )
         end
         folder.update!(last_synced_uid: last_uid)
@@ -162,17 +218,18 @@ end
     end
 
     # All Mail keeps only what no other folder holds; any other folder takes over the All Mail
-    # row of a message it now holds. See the class comment.
+    # row of a message it now holds, which keeps its id (see #adopt_moved_messages). See the class comment.
     def dedupe_gmail(folder, rows)
       gm_msgids = rows.filter_map { |row| row[:gm_msgid] }
       return rows if gm_msgids.empty?
 
       if folder.special_use == "all"
-        indexed = mail_account.mail_messages.where(gm_msgid: gm_msgids).where.not(mail_folder_id: folder.id).distinct.pluck(:gm_msgid).to_set
+        indexed = mail_account.mail_messages.where(gm_msgid: gm_msgids).where.not(mail_folder_id: folder.id).where.not(id: @vanished.keys)
+                              .distinct.pluck(:gm_msgid).to_set
         rows.reject { |row| indexed.include?(row[:gm_msgid]) }
       else
         all_mail = mail_account.mail_folders.where(special_use: "all").select(:id)
-        mail_account.mail_messages.where(mail_folder_id: all_mail, gm_msgid: gm_msgids).delete_all
+        set_aside(mail_account.mail_messages.where(mail_folder_id: all_mail, gm_msgid: gm_msgids), since: @started_at)
         rows
       end
     end
