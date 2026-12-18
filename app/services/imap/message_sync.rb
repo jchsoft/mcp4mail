@@ -171,7 +171,8 @@ module Imap
     end
 
     # The row indexed since the vanished row's folder was last seen with it that holds the same
-    # message, preferring one of the same size and INTERNALDATE.
+    # message, preferring one of the same size and INTERNALDATE. A copy indexed before that keeps
+    # its own row and id: only mail that turned up after the folder was last seen counts as moved.
     def successor_of(row)
       key = if row.gm_msgid then { gm_msgid: row.gm_msgid }
       elsif row.message_id.present? then { message_id: row.message_id }
@@ -209,7 +210,7 @@ module Imap
           MailMessage.upsert_all(
             rows,
             unique_by: %i[mail_folder_id uidvalidity uid],
-            update_only: rows.first.keys - %i[mail_account_id mail_folder_id uidvalidity uid created_at]
+            update_only: rows.first.keys - %i[mail_account_id mail_folder_id uidvalidity uid created_at updated_at]
           )
         end
         folder.update!(last_synced_uid: last_uid)
