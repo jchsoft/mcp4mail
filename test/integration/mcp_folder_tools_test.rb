@@ -124,14 +124,17 @@ class McpFolderToolsTest < ActionDispatch::IntegrationTest
     assert_empty @mailboxes["INBOX"][:messages]
   end
 
-  test "move_message into a folder the index does not know yet says the id will change" do
+  test "move_message into a folder the index does not know yet keeps the id and queues a sync" do
     start_move_server(capabilities: "IMAP4rev1 MOVE UIDPLUS")
     @archive.destroy!
 
-    result = tool_json("move_message", account_id: @account.id, message_id: @message.id, folder: "Archive")
+    result = nil
+    assert_enqueued_with(job: MailAccountSyncJob, args: [ @account ]) do
+      result = tool_json("move_message", account_id: @account.id, message_id: @message.id, folder: "Archive")
+    end
 
-    assert_equal [ true, nil ], result.values_at("moved", "id")
-    assert_not MailMessage.exists?(@message.id)
+    assert_equal [ true, @message.id ], result.values_at("moved", "id")
+    assert MailMessage.exists?(@message.id)
   end
 
   test "move_message falls back to COPY, \\Deleted and UID EXPUNGE without MOVE" do
