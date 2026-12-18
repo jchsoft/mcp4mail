@@ -32,6 +32,7 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
     result = Imap::MessageMover.call(row, to: "Archive")
 
     assert result.moved
+    assert_equal row.id, result.id
     assert_equal [ 1 ], @mailboxes["Archive"][:messages].map { |m| m[:uid] }
     assert_equal [ 2 ], @mailboxes["INBOX"][:messages].map { |m| m[:uid] }
     assert_equal [ @archive, 1, 222 ], row.reload.then { |r| [ r.mail_folder, r.uid, r.uidvalidity ] }
@@ -81,9 +82,11 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
   test "moving to the folder it is already in does nothing" do
     start_server
 
-    result = Imap::MessageMover.call(build_message, to: "INBOX")
+    row = build_message
+    result = Imap::MessageMover.call(row, to: "INBOX")
 
     assert_not result.moved
+    assert_equal row.id, result.id
     assert_equal 2, @mailboxes["INBOX"][:messages].size
   end
 
@@ -92,8 +95,9 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
     @archive.destroy!
     row = build_message
 
-    Imap::MessageMover.call(row, to: "Archive")
+    result = Imap::MessageMover.call(row, to: "Archive")
 
+    assert_nil result.id
     assert_not MailMessage.exists?(row.id)
     assert_equal 1, @mailboxes["Archive"][:messages].size
   end

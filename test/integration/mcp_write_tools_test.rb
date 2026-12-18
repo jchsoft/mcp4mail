@@ -56,8 +56,8 @@ class McpWriteToolsTest < ActionDispatch::IntegrationTest
 
     assert result["isError"]
     assert_equal McpTools::ApplicationTool::READ_ONLY_MAILBOX, result.dig("content", 0, "text")
-    assert_equal [ @user.id, "touch_mailbox", "denied", account.id, 0 ],
-      McpAuditEvent.sole.values_at(:user_id, :tool_name, :outcome, :mail_account_id, :rows_returned)
+    assert_equal [ @user.id, "touch_mailbox", "denied", "read_only_mailbox", account.id, 0 ],
+      McpAuditEvent.sole.values_at(:user_id, :tool_name, :outcome, :error_code, :mail_account_id, :rows_returned)
   end
 
   test "a write tool runs on a mailbox whose owner allowed changes" do

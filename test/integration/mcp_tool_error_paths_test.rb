@@ -39,6 +39,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
       assert result["isError"], name
       assert_equal GONE, text_of(result), name
+      assert_equal "message_gone", McpAuditEvent.last.error_code, name
     end
   end
 
@@ -51,6 +52,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
     attachment = call_tool("get_attachment", message_id: @message.id, attachment_index: 0, inline: true)
 
     assert_equal [ true, GONE ], [ message["isError"], text_of(message) ]
+    assert_equal [ "message_gone" ] * 2, McpAuditEvent.order(:id).pluck(:error_code)
     assert_equal [ true, "This message or attachment is no longer on the server. Run search_messages again to get a fresh id." ],
       [ attachment["isError"], text_of(attachment) ]
   end
@@ -66,6 +68,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
     assert_match "The mail server refused the move to Trash", text_of(trash)
     assert_match "The mail server refused the move:", text_of(move)
     assert_equal [ true, true ], [ trash["isError"], move["isError"] ]
+    assert_equal [ "server_refused" ] * 2, McpAuditEvent.order(:id).pluck(:error_code)
     assert_equal @inbox.id, @message.reload.mail_folder_id
   end
 
@@ -94,7 +97,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
     assert result["isError"]
     assert_equal Hitch::MCP::Protocol::GENERIC_TOOL_ERROR, text_of(result)
-    assert_equal "error", McpAuditEvent.sole.outcome
+    assert_equal [ "error", "exception" ], McpAuditEvent.sole.values_at(:outcome, :error_code)
     assert_empty @message.reload.flags
   end
 
@@ -119,6 +122,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
       assert result["isError"], name
       assert_includes text_of(result), UNREACHABLE, name
+      assert_equal "mail_server_unreachable", McpAuditEvent.last.error_code, name
     end
   end
 
@@ -136,6 +140,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
     assert result["isError"]
     assert_equal McpTools::ApplicationTool::UNCERTAIN_WRITE, text_of(result)
+    assert_equal "uncertain_write", McpAuditEvent.sole.error_code
     assert_equal 1, @mailboxes["Archive"][:messages].size
     assert_empty @mailboxes["INBOX"][:messages]
     error, data = reports.sole
@@ -200,6 +205,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
     assert_equal @message.subject, OutgoingMessage.find(JSON.parse(text_of(ok))["outgoing_message_id"]).subject.delete_prefix("Re: ")
     assert unknown["isError"]
     assert_equal "No message with that id in this mailbox.", text_of(unknown)
+    assert_equal "message_not_found", McpAuditEvent.last.error_code
     assert_equal 1, OutgoingMessage.count
   end
 
@@ -223,6 +229,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
     assert result["isError"]
     assert_equal "No draft with that id in this mailbox.", text_of(result)
+    assert_equal "draft_not_found", McpAuditEvent.sole.error_code
   end
 
   test "send_message says so when the draft is gone from the server" do

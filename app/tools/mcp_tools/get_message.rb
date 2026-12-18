@@ -31,18 +31,18 @@ module McpTools
 
     private
       def call
-        return Hitch::MCP::Result.error("Give get_message the id of a message from search_messages.") if arguments["id"].blank?
+        return error_result(:missing_argument, "Give get_message the id of a message from search_messages.") if arguments["id"].blank?
 
         message = MailMessage.for_user(current_user).find_by(id: arguments["id"])
-        return Hitch::MCP::Result.error("No message with that id.") if message.nil?
+        return error_result(:message_not_found, message_not_found(arguments["id"])) if message.nil?
 
         body = fetch_body(message)
         rows_returned!(1)
         json_result(response(message, body))
       rescue Imap::MessageBody::MessageGone
-        Hitch::MCP::Result.error("This message is no longer on the server. Run search_messages again to get a fresh id.")
+        error_result(:message_gone, MESSAGE_GONE)
       rescue Net::IMAP::Error, IOError, Timeout::Error, SocketError, SystemCallError => e
-        Hitch::MCP::Result.error("Could not reach the mail server (#{e.message}). Try again.")
+        unreachable(e)
       end
 
       def fetch_body(message)

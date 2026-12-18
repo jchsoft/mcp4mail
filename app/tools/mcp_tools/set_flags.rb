@@ -31,17 +31,17 @@ module McpTools
     private
       def call
         changes = arguments.slice("flagged", "seen").compact.transform_keys(&:to_sym)
-        return Hitch::MCP::Result.error("Give set_flags flagged or seen (true or false), or both.") if changes.empty?
-        return Hitch::MCP::Result.error("flagged and seen must each be true or false.") unless changes.values.all? { |value| value == true || value == false }
+        return error_result(:missing_argument, "Give set_flags flagged or seen (true or false), or both.") if changes.empty?
+        return error_result(:invalid_argument, "flagged and seen must each be true or false.") unless changes.values.all? { |value| value == true || value == false }
 
         message = MailMessage.where(mail_account: mail_account).find_by(id: arguments["message_id"])
-        return Hitch::MCP::Result.error("No message with that id in this mailbox.") if message.nil?
+        return error_result(:message_not_found, NOT_IN_MAILBOX) if message.nil?
 
         flags = Imap::FlagSetter.call(message, **changes)
         rows_returned!(1)
         json_result(id: message.id, flags:, flagged: flags.include?("Flagged"), seen: flags.include?("Seen"))
       rescue Imap::FlagSetter::MessageGone
-        Hitch::MCP::Result.error("This message is no longer on the server. Run search_messages again to get a fresh id.")
+        error_result(:message_gone, MESSAGE_GONE)
       rescue Net::IMAP::ResponseError
         raise
       rescue Net::IMAP::Error, IOError, Timeout::Error, SocketError, SystemCallError => e

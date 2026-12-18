@@ -27,15 +27,15 @@ module McpTools
 
     private
       def call
-        return Hitch::MCP::Result.error("Give create_folder a name.") if arguments["name"].blank?
+        return error_result(:missing_argument, "Give create_folder a name.") if arguments["name"].blank?
 
         folder = Imap::FolderCreator.call(mail_account, name: arguments["name"].strip, parent: arguments["parent"].presence)
         rows_returned!(1)
         json_result(path: folder.path, name: folder.name, delimiter: folder.delimiter, created: folder.created)
       rescue Net::IMAP::NoResponseError, Net::IMAP::BadResponseError => e
-        Hitch::MCP::Result.error("The mail server refused to create the folder: #{e.message}")
+        error_result(:server_refused, "The mail server refused to create the folder: #{e.message}")
       rescue Net::IMAP::Error, IOError, Timeout::Error, SocketError, SystemCallError => e
-        Hitch::MCP::Result.error("Could not reach the mail server (#{e.message}). Try again.")
+        error_result(:mail_server_unreachable, "Could not reach the mail server (#{e.message}). Try again.")
       end
   end
 end

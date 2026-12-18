@@ -35,7 +35,7 @@ module McpTools
         original = nil
         if arguments["reply_to_message_id"]
           original = MailMessage.where(mail_account: mail_account).find_by(id: arguments["reply_to_message_id"])
-          return Hitch::MCP::Result.error("No message with that id in this mailbox.") if original.nil?
+          return error_result(:message_not_found, NOT_IN_MAILBOX) if original.nil?
         end
 
         result = Imap::DraftSaver.call(
@@ -49,11 +49,11 @@ module McpTools
           message: "Draft saved to #{result.folder}; open your mail client to send it."
         )
       rescue Imap::DraftSaver::Invalid => e
-        Hitch::MCP::Result.error(e.message)
+        error_result(:invalid_argument, e.message)
       rescue Net::IMAP::NoResponseError, Net::IMAP::BadResponseError => e
-        Hitch::MCP::Result.error("The mail server refused to save the draft: #{e.message}")
+        error_result(:server_refused, "The mail server refused to save the draft: #{e.message}")
       rescue Net::IMAP::Error, IOError, Timeout::Error, SocketError, SystemCallError => e
-        Hitch::MCP::Result.error("Could not reach the mail server (#{e.message}). Try again.")
+        error_result(:mail_server_unreachable, "Could not reach the mail server (#{e.message}). Try again.")
       end
 
       # A single string may hold several addresses separated by commas.
