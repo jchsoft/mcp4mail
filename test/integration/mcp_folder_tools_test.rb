@@ -116,12 +116,22 @@ class McpFolderToolsTest < ActionDispatch::IntegrationTest
 
     result = tool_json("move_message", account_id: @account.id, message_id: @message.id, folder: "Archive")
 
-    assert_equal [ true, "Archive" ], result.values_at("moved", "folder")
+    assert_equal [ true, @message.id, "Archive" ], result.values_at("moved", "id", "folder")
     assert @server.commands.any? { |command| command.start_with?("UID MOVE") }
     assert_not @server.commands.any? { |command| command.include?("EXPUNGE") }
     assert_equal [ @archive.id, 1, 200 ], @message.reload.values_at(:mail_folder_id, :uid, :uidvalidity)
     assert_equal [ 1 ], @mailboxes["Archive"][:messages].map { |m| m[:uid] }
     assert_empty @mailboxes["INBOX"][:messages]
+  end
+
+  test "move_message into a folder the index does not know yet says the id will change" do
+    start_move_server(capabilities: "IMAP4rev1 MOVE UIDPLUS")
+    @archive.destroy!
+
+    result = tool_json("move_message", account_id: @account.id, message_id: @message.id, folder: "Archive")
+
+    assert_equal [ true, nil ], result.values_at("moved", "id")
+    assert_not MailMessage.exists?(@message.id)
   end
 
   test "move_message falls back to COPY, \\Deleted and UID EXPUNGE without MOVE" do
@@ -141,6 +151,7 @@ class McpFolderToolsTest < ActionDispatch::IntegrationTest
     result = call_tool("move_message", account_id: @account.id, message_id: @message.id, folder: "Archive")
 
     assert result["isError"]
+    assert_equal "cannot_move_safely", McpAuditEvent.sole.error_code
     assert_not @server.commands.any? { |command| command.start_with?("UID COPY") }
     assert_equal 7, @message.reload.uid
   end
@@ -151,6 +162,7 @@ class McpFolderToolsTest < ActionDispatch::IntegrationTest
     missing = call_tool("move_message", account_id: @account.id, message_id: @message.id, folder: "Nowhere")
     assert missing["isError"]
     assert_match "list_folders", missing.dig("content", 0, "text")
+    assert_equal "folder_not_found", McpAuditEvent.sole.error_code
 
     tool_json("move_message", account_id: @account.id, message_id: @message.id, folder: "archive")
     assert_equal @archive.id, @message.reload.mail_folder_id
@@ -398,7 +410,7 @@ class McpFolderToolsTest < ActionDispatch::IntegrationTest
     assert result["isError"]
     assert_equal "This mailbox does not let the AI delete messages. The owner can allow it in mcp4mail under Mail accounts.",
       result.dig("content", 0, "text")
-    assert_equal "denied", McpAuditEvent.sole.outcome
+    assert_equal [ "denied", "permission_off" ], McpAuditEvent.sole.values_at(:outcome, :error_code)
     assert_empty @server.commands.grep(/\AUID (MOVE|COPY|STORE)/)
     assert_equal @inbox.id, @message.reload.mail_folder_id
 

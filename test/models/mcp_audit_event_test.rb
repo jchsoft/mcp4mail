@@ -16,12 +16,20 @@ class McpAuditEventTest < ActiveSupport::TestCase
     assert_equal [ @user.id, "claude", "127.0.0.1", 3, 12 ], [ event.user_id, event.client_id, event.remote_ip, event.rows_returned, event.duration_ms ]
   end
 
-  test "validates outcome and rows_returned" do
-    event = McpAuditEvent.new(user: @user, tool_name: "x", client_id: "c", outcome: "weird", rows_returned: -1)
+  test "validates outcome, error_code and rows_returned" do
+    event = McpAuditEvent.new(user: @user, tool_name: "x", client_id: "c", outcome: "weird", error_code: "oops", rows_returned: -1)
 
     assert_not event.valid?
     assert event.errors.key?(:outcome)
+    assert event.errors.key?(:error_code)
     assert event.errors.key?(:rows_returned)
+  end
+
+  test "record! stores why a call failed, and nothing for one that did not" do
+    failed = McpAuditEvent.record!(context: @context, tool_name: "get_message", outcome: "error", error_code: "message_not_found")
+    ok = McpAuditEvent.record!(context: @context, tool_name: "get_message", outcome: "ok")
+
+    assert_equal [ "message_not_found", nil ], [ failed.error_code, ok.error_code ]
   end
 
   test "denied? reflects the outcome" do
