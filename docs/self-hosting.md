@@ -5,12 +5,32 @@ in your own PostgreSQL and are used only to talk to your own mail provider.
 
 ## Quick start with Docker Compose
 
+You need Docker with the Compose plugin, `git`, `openssl` and a domain name with TLS for the public URL.
+
 ```bash
 git clone https://github.com/jchsoft/mcp4mail.git
 cd mcp4mail
-cp .env.example .env     # fill in the values below
+cp .env.example .env
+```
+
+Fill in these values in `.env`. Compose refuses to start while any of them is empty:
+
+| Variable | Value |
+| --- | --- |
+| `HITCH_RESOURCE_URI` | your public URL with `/mcp`, e.g. `https://mail.example.org/mcp` |
+| `SECRET_KEY_BASE` | `openssl rand -hex 64` |
+| `MCP4MAIL_DATABASE_PASSWORD` | `openssl rand -hex 32` |
+| `ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY` | `openssl rand -hex 32` |
+| `ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY` | `openssl rand -hex 32`, a new one |
+| `ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT` | `openssl rand -hex 32`, a new one |
+
+Set `EXCEPTION_NOTIFICATION_RECIPIENTS` too (see [Error emails](#error-emails)), then start it:
+
+```bash
 docker compose up -d
 ```
+
+The first run builds the image, which takes a few minutes.
 
 This builds the production image and starts two containers: `app` (Rails behind Thruster, with Solid Queue
 running inside Puma) and `db` (PostgreSQL 17). On boot the app creates and migrates its four databases
@@ -19,8 +39,29 @@ running inside Puma) and `db` (PostgreSQL 17). On boot the app creates and migra
 The app is published on `localhost:${MCP4MAIL_PORT}` (8080 by default) over plain HTTP. **Put a reverse
 proxy that terminates TLS in front of it** (Caddy, nginx, Traefik, a Cloudflare tunnel): OAuth 2.1 and every
 MCP client require https. The app assumes it runs behind such a proxy and marks its cookies secure.
+The proxy must pass the original `Host` header on to the app. Caddy does that by itself:
 
-Then open your public URL, create an account, connect a mailbox and follow the **Connect AI** page.
+```
+mail.example.org {
+  reverse_proxy localhost:8080
+}
+```
+
+In nginx add `proxy_set_header Host $host;` next to `proxy_pass`.
+
+Check that the app is running and knows its public URL (replace the host name with yours):
+
+```bash
+curl -i http://localhost:8080/up
+curl -H 'Host: mail.example.org' http://localhost:8080/.well-known/oauth-protected-resource
+```
+
+The first answers `200`; the second returns JSON whose `resource` is your `HITCH_RESOURCE_URI`. Without the
+`Host` header it answers "Request origin is not allowed".
+
+Then open your **public** URL, create an account, connect a mailbox and follow the **Connect AI** page.
+Do not sign up on `http://localhost:8080`: the pages load, but every form is rejected because the app expects
+https.
 
 ## Environment variables
 
@@ -29,31 +70,24 @@ Then open your public URL, create an account, connect a mailbox and follow the *
 | `HITCH_RESOURCE_URI` | yes | The public URL of the MCP endpoint, e.g. `https://mail.example.org/mcp`. See below. |
 | `SECRET_KEY_BASE` | yes | Signs sessions and cookies. `openssl rand -hex 64`. |
 | `MCP4MAIL_DATABASE_PASSWORD` | yes | Password of the `mcp4mail` PostgreSQL user. `openssl rand -hex 32`. |
-| `ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY` | recommended | Encrypts stored mailbox passwords. Unset, derived from `SECRET_KEY_BASE`. |
-| `ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY` | recommended | Generated together with the primary key. |
-| `ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT` | recommended | Generated together with the primary key. |
+| `ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY` | Compose: yes | Encrypts stored mailbox passwords. Without Docker, unset means derived from `SECRET_KEY_BASE`. |
+| `ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY` | Compose: yes | Same, a separate value. |
+| `ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT` | Compose: yes | Same, a separate value. |
 | `MCP4MAIL_DATABASE_HOST` | outside Compose | PostgreSQL host; Compose sets it to `db`. Empty means the local socket. |
 | `MCP4MAIL_PORT` | no | Host port the app is published on (Compose only). Default `8080`. |
 | `SOLID_QUEUE_IN_PUMA` | no | Run background jobs as threads inside the web process. Compose sets it. `JOB_CONCURRENCY` then has no effect. |
+| `JOB_CONCURRENCY` | no | Processes of `bin/jobs`, without Docker. Default `1`. |
+| `PORT` | no | Port the Rails server listens on, without Docker. Default `3000`. |
+| `RAILS_MAX_THREADS` | no | Puma threads, without Docker. Default `3`. |
+| `WEB_CONCURRENCY` | no | Puma processes, without Docker. Default `1`. |
+| `PIDFILE` | no | Where Puma writes its pid file, without Docker. Default none. |
 | `RAILS_LOG_LEVEL` | no | Default `info`. |
 | `EXCEPTION_NOTIFICATION_RECIPIENTS` | no | Where error emails go. Default `chmel@jchsoft.cz`. See [Email](#email). |
 | `MCP4MAIL_ALLOW_PRIVATE_MAIL_HOSTS` | no | `true` lets a mailbox use a mail server on loopback or a private network (a Dovecot next to mcp4mail). Default off. See [Security notes](#security-notes). |
 
-Generate the three encryption values once, with any Ruby checkout of the app:
-
-```bash
-bin/rails db:encryption:init
-```
-
-or, without Ruby on the host, from the built image:
-
-```bash
-docker compose run --rm --no-deps app bin/rails db:encryption:init
-```
-
-Without them the app derives the three keys from `SECRET_KEY_BASE`, so it still works, but then rotating
-`SECRET_KEY_BASE` (or setting the three variables later) makes every stored mailbox password unreadable and
-each mailbox has to be connected again. Set them before the first mailbox is connected.
+`bin/rails db:encryption:init` prints a set of the three encryption values as well, if you prefer it to
+`openssl`. Set them before the first mailbox is connected: changing them (or, when they are derived, changing
+`SECRET_KEY_BASE`) makes every stored mailbox password unreadable and each mailbox has to be connected again.
 
 **Back them up.** If they are lost, every stored mailbox password becomes unreadable and each mailbox has to be
 connected again. If they leak together with a database dump, the mailbox passwords can be decrypted.
@@ -80,24 +114,36 @@ How to add the URL in Claude, Claude Code, ChatGPT, Cursor and VS Code: [Connect
 
 ## Running without Docker
 
-Any host with Ruby (see `.ruby-version`) and PostgreSQL works:
+You need Ruby (the version in `.ruby-version`), PostgreSQL, a C compiler and the PostgreSQL client headers.
+Create the database user, typing the value you will use as `MCP4MAIL_DATABASE_PASSWORD`:
 
 ```bash
-bundle install
-RAILS_ENV=production bin/rails assets:precompile
-RAILS_ENV=production bin/rails db:prepare
-RAILS_ENV=production SOLID_QUEUE_IN_PUMA=true bin/rails server
+sudo -u postgres createuser --createdb --pwprompt mcp4mail
 ```
 
-with the variables above in the environment. The PostgreSQL user is `mcp4mail` and needs permission to create
-the `mcp4mail_production*` databases, or you create them yourself.
+Then fill in `.env` as above and add `MCP4MAIL_DATABASE_HOST=localhost`. Nothing reads the file by itself
+outside Compose, so export it first:
+
+```bash
+cp .env.example .env    # fill it in
+set -a; source .env; set +a
+export RAILS_ENV=production SOLID_QUEUE_IN_PUMA=true
+bundle install
+bin/rails assets:precompile
+bin/rails db:prepare    # creates the four mcp4mail_production* databases
+bin/rails server        # http://localhost:3000, put your TLS proxy in front of it
+```
+
+The proxy, the check with `curl` and the sign-up work as described above, with port `3000` in place of `8080`.
 
 ## Email
 
-The app sends password-reset emails. No SMTP server is configured out of the box; set
-`config.action_mailer.smtp_settings` and `default_url_options` in `config/environments/production.rb` for
-your provider if you need them. Those settings are also how the approval emails for `send_message` reach
-mailbox owners, so set them before you let an AI send mail.
+The app sends password-reset emails, approval emails for `send_message`, data export links and notices about
+new AI clients. No SMTP server is configured out of the box, so none of them arrive until you set
+`config.action_mailer.smtp_settings` in `config/environments/production.rb` for your provider and the sender
+address in `app/mailers/application_mailer.rb`, then rebuild with `docker compose up -d --build`. Without
+email a `send_message` draft can still be approved on the Mailboxes page. The links in the emails point at the
+host in `HITCH_RESOURCE_URI`.
 
 ### Error emails
 
