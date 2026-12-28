@@ -1,4 +1,5 @@
 require "active_support/core_ext/integer/time"
+require_relative "../public_url"
 
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
@@ -57,8 +58,8 @@ Rails.application.configure do
   # Set this to true and configure the email server for immediate delivery to raise delivery errors.
   # config.action_mailer.raise_delivery_errors = false
 
-  # Set host to be used by links generated in mailer templates.
-  config.action_mailer.default_url_options = { host: "mcp4mail.online" }
+  # Host of the links in emails and of the attachment download links the MCP tools hand out.
+  config.action_mailer.default_url_options = PublicUrl.url_options(ENV.fetch("HITCH_RESOURCE_URI", "https://mcp4mail.online/mcp"))
   config.action_mailer.smtp_settings = { openssl_verify_mode: OpenSSL::SSL::VERIFY_NONE }
 
   # Specify outgoing SMTP server. Remember to add smtp/* credentials via bin/rails credentials:edit.
