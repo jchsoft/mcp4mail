@@ -82,6 +82,11 @@ https.
 | `WEB_CONCURRENCY` | no | Puma processes, without Docker. Default `1`. |
 | `PIDFILE` | no | Where Puma writes its pid file, without Docker. Default none. |
 | `RAILS_LOG_LEVEL` | no | Default `info`. |
+| `SMTP_ADDRESS` | for email | SMTP server for the app's own mail. Unset means `localhost:25`. See [Email](#email). |
+| `SMTP_PORT` | no | `587` (STARTTLS, default) or `465` (TLS). |
+| `SMTP_USERNAME` | no | Login for the SMTP server. Empty for a relay without one. |
+| `SMTP_PASSWORD` | with a username | Its password. |
+| `MAILER_FROM` | no | Sender address. Default `no-reply@` plus the host in `HITCH_RESOURCE_URI`. |
 | `EXCEPTION_NOTIFICATION_RECIPIENTS` | no | Where error emails go. Default `chmel@jchsoft.cz`. See [Email](#email). |
 | `MCP4MAIL_ALLOW_PRIVATE_MAIL_HOSTS` | no | `true` lets a mailbox use a mail server on loopback or a private network (a Dovecot next to mcp4mail). Default off. See [Security notes](#security-notes). |
 
@@ -139,18 +144,28 @@ The proxy, the check with `curl` and the sign-up work as described above, with p
 ## Email
 
 The app sends password-reset emails, approval emails for `send_message`, data export links and notices about
-new AI clients. No SMTP server is configured out of the box, so none of them arrive until you set
-`config.action_mailer.smtp_settings` in `config/environments/production.rb` for your provider and the sender
-address in `app/mailers/application_mailer.rb`, then rebuild with `docker compose up -d --build`. Without
-email a `send_message` draft can still be approved on the Mailboxes page. The links in the emails point at the
-host in `HITCH_RESOURCE_URI`.
+new AI clients. No SMTP server is configured out of the box, so none of them arrive until you name yours in
+`.env` and run `docker compose up -d`:
+
+```bash
+SMTP_ADDRESS=smtp.example.org
+SMTP_PORT=587
+SMTP_USERNAME=mcp4mail@example.org
+SMTP_PASSWORD='the password'
+```
+
+Port `587` (the default) uses STARTTLS and port `465` TLS. The server's certificate is verified, and with a
+username set the password is never sent over an unencrypted connection. Leave the username empty for a relay
+that asks for no login. Mail is sent from `no-reply@` plus the host in `HITCH_RESOURCE_URI`; if your provider
+only accepts your own address, set `MAILER_FROM`. Without email a `send_message` draft can still be approved
+on the Mailboxes page. The links in the emails point at the host in `HITCH_RESOURCE_URI`.
 
 ### Error emails
 
 Every unhandled error and 500 is emailed to the operators, since nothing else watches a self-hosted
 instance's logs. `EXCEPTION_NOTIFICATION_RECIPIENTS` takes one or more comma-separated addresses; empty
 switches the emails off; unset sends them to `chmel@jchsoft.cz`, the hosted instance's operator — set your
-own address unless you are that instance. The emails go out through the ActionMailer settings above, so an
+own address unless you are that instance. The emails go out through the SMTP server above, so an
 instance with no SMTP configured sends none of them (the failure is logged instead of turning one error
 into two), and nothing is sent in development or test.
 

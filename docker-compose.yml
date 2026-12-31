@@ -28,6 +28,12 @@ services:
       # Where unhandled errors and 500s are emailed; empty switches the emails off. See docs/self-hosting.md.
       # "-", not ":-": an empty value in .env has to stay empty.
       EXCEPTION_NOTIFICATION_RECIPIENTS: ${EXCEPTION_NOTIFICATION_RECIPIENTS-chmel@jchsoft.cz}
+      # Outgoing app mail. Without SMTP_ADDRESS no mail leaves the container. See docs/self-hosting.md.
+      SMTP_ADDRESS: ${SMTP_ADDRESS:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAILER_FROM: ${MAILER_FROM:-}
       # true lets a mailbox use a mail server on loopback or a private network. Off by default.
       MCP4MAIL_ALLOW_PRIVATE_MAIL_HOSTS: ${MCP4MAIL_ALLOW_PRIVATE_MAIL_HOSTS:-false}
     volumes:
