@@ -57,13 +57,21 @@ class Imap::ConnectionProblemTest < ActiveSupport::TestCase
     assert_equal :unknown_host, problem(:no_server_found, "bob@gmail.com").key
   end
 
-  test "points Outlook at the native connector whatever went wrong" do
-    %w[outlook.com hotmail.com].each do |domain|
-      %i[auth_failed timeout no_server_found].each do |reason|
+  test "tells Outlook users Microsoft retired Basic Auth and to use the AI client's Outlook connector" do
+    # Microsoft retired Basic Auth for outlook.com and the other consumer
+    # Microsoft domains on 16 September 2024, and the only path that now works
+    # is OAuth2, which mcp4mail does not implement. Every autodetect reason has
+    # to land on the same message because the situation is not the user's
+    # mistake — the protocol path simply no longer exists.
+    %w[outlook.com hotmail.com live.com msn.com].each do |domain|
+      %i[auth_failed timeout no_server_found imap_disabled].each do |reason|
         result = problem(reason, "bob@#{domain}")
 
-        assert_equal :native_connector, result.key
-        assert_match(/native connector in Claude and ChatGPT/, result.message)
+        assert_equal :oauth_required, result.key, "#{reason} on #{domain} should surface the OAuth-required message"
+        assert_match(/September 2024/, result.message)
+        assert_match(/OAuth2/, result.message)
+        assert_match(/Outlook connector built into your AI client/, result.message)
+        assert_equal "Outlook", result.provider
       end
     end
   end

@@ -20,4 +20,14 @@ class MailProviderTest < ActiveSupport::TestCase
     assert_includes MailProvider.selectable.map(&:key), "gmail"
     assert_not_includes MailProvider.selectable.map(&:key), "cpanel"
   end
+
+  test "Outlook is not in the form: the dropdown must not promise a working server" do
+    # Microsoft retired Basic Auth for outlook.com / Microsoft 365 on
+    # 16 September 2024; only OAuth2 IMAP works now, and mcp4mail does not
+    # support it. The preset is still findable (docs and the autodetect
+    # message need it) but must not be selectable, otherwise the form would
+    # offer an entry whose only possible outcome is the oauth_required error.
+    assert_not_includes MailProvider.selectable.map(&:key), "outlook"
+    assert MailProvider.find("outlook")
+  end
 end
