@@ -1,5 +1,5 @@
 require "active_support/core_ext/integer/time"
-require_relative "../public_url"
+require_relative "../mailer_settings"
 
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
@@ -59,17 +59,10 @@ Rails.application.configure do
   # config.action_mailer.raise_delivery_errors = false
 
   # Host of the links in emails and of the attachment download links the MCP tools hand out.
-  config.action_mailer.default_url_options = PublicUrl.url_options(ENV.fetch("HITCH_RESOURCE_URI", "https://mcp4mail.online/mcp"))
-  config.action_mailer.smtp_settings = { openssl_verify_mode: OpenSSL::SSL::VERIFY_NONE }
+  config.action_mailer.default_url_options = PublicUrl.url_options(ENV.fetch("HITCH_RESOURCE_URI", MailerSettings::DEFAULT_RESOURCE_URI))
 
-  # Specify outgoing SMTP server. Remember to add smtp/* credentials via bin/rails credentials:edit.
-  # config.action_mailer.smtp_settings = {
-  #   user_name: Rails.application.credentials.dig(:smtp, :user_name),
-  #   password: Rails.application.credentials.dig(:smtp, :password),
-  #   address: "smtp.example.com",
-  #   port: 587,
-  #   authentication: :plain
-  # }
+  # Outgoing SMTP server, from the SMTP_* environment variables (docs/self-hosting.md "Email").
+  config.action_mailer.smtp_settings = MailerSettings.smtp
 
   # Enable locale fallbacks for I18n (makes lookups for any locale fall back to
   # the I18n.default_locale when a translation cannot be found).

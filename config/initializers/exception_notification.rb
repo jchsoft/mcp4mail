@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require Rails.root.join("config/mailer_settings").to_s
+
 # Where unhandled errors and 500s are emailed. Nothing else watches a self-hosted instance's logs,
 # so the operator has to hear about them from the app itself; the middleware is installed in
 # production only (development has the console, test has the suite).
@@ -26,9 +28,8 @@ module ExceptionNotificationEmail
   def self.options
     {
       email_prefix: "[mcp4mail] ",
-      # On the hosted domain so the mail is not a spoofed From; a self-hoster changes this line
-      # together with the recipients above.
-      sender_address: %("mcp4mail errors" <no-reply@mcp4mail.online>),
+      # The app's own sender, so the mail is not a spoofed From.
+      sender_address: %("mcp4mail errors" <#{MailerSettings.sender_address}>),
       exception_recipients: ExceptionNotificationRecipients.call,
       # Only the filtered request parameters and the backtrace. The gem's "environment" section dumps
       # the raw Rack env, whose rack.request.form_pairs carries the unfiltered form, so a failed
