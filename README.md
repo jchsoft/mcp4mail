@@ -114,11 +114,13 @@ variables. Development and test derive throwaway keys from the per-machine `tmp/
 ## Mail accounts
 
 mcp4mail connects to your mailbox over plain IMAP with a username and password. **Use an app-specific
-password wherever your provider offers one** (Gmail, iCloud, Fastmail, Outlook.com, Yahoo and others do), so
+password wherever your provider offers one** (Gmail, iCloud, Fastmail, Yahoo and others do), so
 that what is stored in the database can be revoked on its own and is not the key to your whole account.
 Gmail is supported the same way: turn on two-step verification and sign in with an app password. On a
 Google Workspace account the administrator can switch off IMAP or app passwords, and only they can turn
-them back on.
+them back on. Outlook.com and Microsoft 365 require OAuth2 since Microsoft retired Basic Auth in
+September 2024 and mcp4mail does not support it; use the Outlook connector built into your AI client
+for those accounts.
 How the password is stored and who can decrypt it is described in the
 [security notes of the self-hosting guide](docs/self-hosting.md#security-notes).
 
@@ -182,8 +184,10 @@ do not hit your mail server each time. Message bodies are read from your mail se
 one.
 
 **Does it work with Outlook, Exchange or Gmail?**
-Where the provider offers IMAP with an app password, yes: Gmail, iCloud, Fastmail, Outlook.com and Yahoo do.
-Whether an Exchange server allows IMAP is up to its administrator. See [Mail accounts](#mail-accounts).
+Outlook.com and Microsoft 365 require OAuth2 since Microsoft retired Basic Auth in September 2024 and
+mcp4mail does not support it, so they are out of scope; use the Outlook connector built into your AI
+client instead. Gmail, iCloud, Fastmail and Yahoo do support IMAP with an app password. Whether an
+Exchange server allows IMAP at all is up to its administrator. See [Mail accounts](#mail-accounts).
 
 **Is it free?**
 Yes. It is MIT-licensed and self-hostable, and the hosted service at [mcp4mail.online](https://mcp4mail.online)

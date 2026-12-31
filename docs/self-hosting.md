@@ -261,10 +261,13 @@ against a live Courier server (status **untested**), so report anything that dif
 - **How credentials are stored.** A mailbox password is encrypted with Active Record Encryption (AES-256-GCM)
   before it is written to PostgreSQL, using the keys above. It is decrypted only in memory, to open the IMAP
   connection, and is never shown in the UI, returned by an MCP tool, written to the audit log or logged.
-- **Use an app-specific password.** Gmail, iCloud, Fastmail, Outlook.com, Yahoo and others offer them. It can
+- **Use an app-specific password.** Gmail, iCloud, Fastmail, Yahoo and others offer them. It can
   be revoked on its own, without changing your main password, and it does not unlock the rest of your account.
-  Gmail is supported this way: it needs two-step verification and an app password, and on a Google Workspace
-  account the administrator can switch off IMAP or app passwords for everyone.
+  Outlook.com and Microsoft 365 are not supported: Microsoft retired Basic Auth in September 2024 and
+  IMAP over those domains now requires OAuth2, which mcp4mail does not implement. Use the Outlook
+  connector built into your AI client for them. Gmail is supported this way: it needs two-step
+  verification and an app password, and on a Google Workspace account the administrator can switch off
+  IMAP or app passwords for everyone.
 - **Read-only by default.** Until its owner switches on "Allow the AI to make changes to this mailbox", the
   MCP endpoint can only list, search and read a mailbox; any tool that would change it is refused. Switched on,
   the owner ticks what the AI may do (mark and flag, move and create folders, write drafts, send and reply,

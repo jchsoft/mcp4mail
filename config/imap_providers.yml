@@ -48,5 +48,10 @@ gmail:
 outlook:
   name: Outlook
   domains: [outlook.com, hotmail.com, live.com, msn.com]
-  messages: { any: native_connector }
+  # Microsoft retired Basic Auth for these personal Outlook domains on
+  # 16 September 2024 — only OAuth2 IMAP is accepted now, and mcp4mail does
+  # not implement Microsoft OAuth. Every autodetect reason has to surface the
+  # same message, hence "any"; the user did everything right, the protocol
+  # path simply no longer exists.
+  messages: { any: oauth_required }
   guide:
