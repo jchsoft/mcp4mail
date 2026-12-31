@@ -108,7 +108,10 @@ module Smtp
       end
 
       def domain
-        @domain ||= email.split("@").last.to_s.downcase.presence
+        @domain ||= begin
+          local, _, host = email.rpartition("@")
+          host.downcase.presence if local.present? && host.present? && !local.include?("@")
+        end
       end
   end
 end

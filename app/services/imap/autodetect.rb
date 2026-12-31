@@ -84,7 +84,10 @@ module Imap
     end
 
     def domain
-      @domain ||= email.split("@").last.to_s.downcase.presence if email.count("@") == 1
+      @domain ||= begin
+        local, _, host = email.rpartition("@")
+        host.downcase.presence if local.present? && host.present? && !local.include?("@")
+      end
     end
   end
 end

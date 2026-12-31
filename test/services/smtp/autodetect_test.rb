@@ -150,7 +150,12 @@ class Smtp::AutodetectTest < ActiveSupport::TestCase
   test "an address with no domain finds nothing without asking anyone" do
     @account.username = "bare@"
 
-    assert_nil Smtp::Autodetect.call(@account)
+    detector = Class.new(Smtp::Autodetect) do
+      private
+        def detect = raise "should not ask anyone when there is no domain"
+    end
+
+    assert_nil detector.new(@account).call
   end
 
   test "running past the budget finds nothing" do
