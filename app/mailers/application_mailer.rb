@@ -1,4 +1,6 @@
+require Rails.root.join("config/mailer_settings").to_s
+
 class ApplicationMailer < ActionMailer::Base
-  default from: "from@example.com"
+  default from: MailerSettings.sender_address
   layout "mailer"
 end
