@@ -178,15 +178,15 @@ GEM
     matrix (0.4.3)
     mcp (1.6.0)
       json_schemer (>= 2.4)
-    mcptask-rails-runner (0.3.63)
+    mcptask-rails-runner (0.3.64)
       railties (>= 6.0)
-    mcptask-rails-runner (0.3.63-aarch64-linux)
+    mcptask-rails-runner (0.3.64-aarch64-linux)
       railties (>= 6.0)
-    mcptask-rails-runner (0.3.63-arm64-darwin)
+    mcptask-rails-runner (0.3.64-arm64-darwin)
       railties (>= 6.0)
-    mcptask-rails-runner (0.3.63-x86_64-darwin)
+    mcptask-rails-runner (0.3.64-x86_64-darwin)
       railties (>= 6.0)
-    mcptask-rails-runner (0.3.63-x86_64-linux)
+    mcptask-rails-runner (0.3.64-x86_64-linux)
       railties (>= 6.0)
     mini_mime (1.1.5)
     mini_portile2 (2.8.9)
@@ -514,11 +514,11 @@ CHECKSUMS
   marcel (1.2.1) sha256=1678e9360e32f9eafa917c80029e2f6d10b2715c66a4b87b6d0da9b9cd1f859f
   matrix (0.4.3) sha256=a0d5ab7ddcc1973ff690ab361b67f359acbb16958d1dc072b8b956a286564c5b
   mcp (1.6.0) sha256=73fe3be93df68cffd6e73c852e7a1182a0a5eacdaff586b864bfeac22ae6f7be
-  mcptask-rails-runner (0.3.63) sha256=afce4638f317d8b4dcfcd28f1e567d3e1c19e65fa9fe6dfc1113a5557f2b3b00
-  mcptask-rails-runner (0.3.63-aarch64-linux) sha256=5e3ea7d371ce7cbf1ba9a68c2b381b9e2cef15f6224dcaa5fa4ef7ee0ad35e87
-  mcptask-rails-runner (0.3.63-arm64-darwin) sha256=ac0d066e373f70e5be3ee344ddc52ae2fc9d43f639517f4f142bb3084be66cb4
-  mcptask-rails-runner (0.3.63-x86_64-darwin) sha256=21b6e2fbe714a81b73a3f7f37a581ffff1cbd0d6a2fd6cba2163a2481e57a277
-  mcptask-rails-runner (0.3.63-x86_64-linux) sha256=9576a68de5432ac54296ccbf5d263ddbe984e09266cf3179c600cc8baa91d50e
+  mcptask-rails-runner (0.3.64) sha256=9c9660312ec2c1449522c0adb345b8c19e0870ccfece71bc53d518d92b3ad50d
+  mcptask-rails-runner (0.3.64-aarch64-linux) sha256=f6995288d6041f2c0f1b11e0821f8f4112f9ebe3b1a7c3129ab3f8b5d95a6c7c
+  mcptask-rails-runner (0.3.64-arm64-darwin) sha256=d096e28ba9cdf9d92d2871ad18254dcf61976cc22d9ff0fd39e5642a498f205e
+  mcptask-rails-runner (0.3.64-x86_64-darwin) sha256=f6ad1b2dfd7a6778360da679740a4885d429992a86b33ff3fa0f4690e628af12
+  mcptask-rails-runner (0.3.64-x86_64-linux) sha256=796ae487e25797fb12042f607fa6cc1abb370b6d493c0f1484f7b9ec36a9e4d8
   mini_mime (1.1.5) sha256=8681b7e2e4215f2a159f9400b5816d85e9d8c6c6b491e96a12797e798f8bccef
   mini_portile2 (2.8.9) sha256=0cd7c7f824e010c072e33f68bc02d85a00aeb6fce05bb4819c03dfd3c140c289
   minitest (6.1.0) sha256=ff373595aa8888631e8a5463986a76b3845346ae6d7fa46e139c1633d418076e
