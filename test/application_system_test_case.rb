@@ -149,10 +149,15 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
 
   # Firefox reads prefers-reduced-motion from a profile preference a running
   # session cannot flip, so motion needs a browser of its own. The name keeps
-  # Capybara from handing back the reduced-motion driver registered above.
+  # Capybara from handing back the reduced-motion driver registered above,
+  # and `ui.prefersReducedMotion: 0` overrides Firefox's default of "ask for
+  # reduced motion" so the visitor's opt-out in the stylesheet (e.g. the
+  # `.faq-mark` transition that task #17982 pins to 0.2s) actually allows
+  # animation.
   def self.driven_with_motion
     driven_by :selenium, using: :headless_firefox, screen_size: [1400, 1400], options: { name: :headless_firefox_with_motion } do |options|
       options.add_preference("intl.accept_languages", "en")
+      options.add_preference("ui.prefersReducedMotion", 0)
     end
   end
 end
