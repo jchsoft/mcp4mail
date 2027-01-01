@@ -26,7 +26,7 @@ module McpTools
     private
       def call
         outgoing = current_user.outgoing_messages.find_by(id: arguments["outgoing_message_id"])
-        return Hitch::MCP::Result.error("No outgoing message with that id.") if outgoing.nil?
+        return error_result(:outgoing_not_found, "No outgoing message with that id.") if outgoing.nil?
 
         @mail_account = outgoing.mail_account
         outgoing.expire_if_due!

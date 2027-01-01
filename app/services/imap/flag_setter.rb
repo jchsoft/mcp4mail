@@ -17,9 +17,12 @@ module Imap
     end
 
     def call
-      Connection.open(message.mail_account) do |imap|
-        select_folder(imap)
-        changes.each { |key, on| imap.uid_store(message.uid, on ? "+FLAGS.SILENT" : "-FLAGS.SILENT", [ FLAG_NAMES.fetch(key).to_sym ]) }
+      UncertainWrite.guard do |write|
+        Connection.open(message.mail_account) do |imap|
+          select_folder(imap)
+          write.sent!
+          changes.each { |key, on| imap.uid_store(message.uid, on ? "+FLAGS.SILENT" : "-FLAGS.SILENT", [ FLAG_NAMES.fetch(key).to_sym ]) }
+        end
       end
       message.update!(flags: updated_flags)
       mirror_to_gmail_copies

@@ -1,6 +1,8 @@
 require "test_helper"
 
 class Imap::MessageMoverTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
+
   setup do
     @mailboxes = {
       "INBOX" => { uidvalidity: 111, messages: [ { uid: 1, flags: [] }, { uid: 2, flags: [] } ] },
@@ -11,9 +13,9 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
 
   teardown { @server&.stop }
 
-  def start_server(capabilities: "IMAP4rev1 UIDPLUS MOVE", delimiter: "/")
+  def start_server(capabilities: "IMAP4rev1 UIDPLUS MOVE", delimiter: "/", delays: {})
     @server = FakeImapServer.new(
-      capabilities:, mailboxes: @mailboxes, delimiter:,
+      capabilities:, mailboxes: @mailboxes, delimiter:, delays:,
       folders: [ { name: "INBOX" }, { name: "Archive", attrs: %w[Archive] }, { name: "Trash", attrs: %w[Trash] } ]
     ).start
     @account = users(:one).mail_accounts.create!(host: "127.0.0.1", port: @server.port, ssl: false, username: "bob", password: "fixture-app-password", writable: true)
@@ -32,9 +34,44 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
     result = Imap::MessageMover.call(row, to: "Archive")
 
     assert result.moved
+    assert_equal row.id, result.id
     assert_equal [ 1 ], @mailboxes["Archive"][:messages].map { |m| m[:uid] }
     assert_equal [ 2 ], @mailboxes["INBOX"][:messages].map { |m| m[:uid] }
     assert_equal [ @archive, 1, 222 ], row.reload.then { |r| [ r.mail_folder, r.uid, r.uidvalidity ] }
+  end
+
+  test "a slow login does not eat the time a slow move needs" do
+    start_server(delays: { login: 1.2, move: 1.2 })
+    row = build_message
+
+    # Together they take longer than either budget, so this needs one budget per phase.
+    result = stub_const(Imap::Connection, :LOGIN_TIMEOUT, 2) { stub_const(Imap::Connection, :TIMEOUT, 2) { Imap::MessageMover.call(row, to: "Archive") } }
+
+    assert result.moved
+    assert_equal @archive, row.reload.mail_folder
+  end
+
+  test "a timeout after the move went out raises UncertainWrite, and the server did move it" do
+    start_server(delays: { move: 2 })
+    row = build_message
+
+    error = stub_const(Imap::Connection, :TIMEOUT, 0.5) do
+      assert_raises(Imap::UncertainWrite) { Imap::MessageMover.call(row, to: "Archive") }
+    end
+
+    assert_kind_of Timeout::Error, error.cause
+    assert_equal [ 1 ], @mailboxes["Archive"][:messages].map { |m| m[:uid] }
+    assert_equal @inbox, row.reload.mail_folder
+  end
+
+  test "a timeout before the move went out is a plain timeout" do
+    start_server(delays: { login: 2 })
+    row = build_message
+
+    stub_const(Imap::Connection, :LOGIN_TIMEOUT, 0.5) do
+      assert_raises(Timeout::Error) { Imap::MessageMover.call(row, to: "Archive") }
+    end
+    assert_empty @mailboxes["Archive"][:messages]
   end
 
   test "finds the destination by special-use name or readable name, case-insensitively" do
@@ -47,31 +84,40 @@ class Imap::MessageMoverTest < ActiveSupport::TestCase
   test "moving to the folder it is already in does nothing" do
     start_server
 
-    result = Imap::MessageMover.call(build_message, to: "INBOX")
+    row = build_message
+    result = Imap::MessageMover.call(row, to: "INBOX")
 
     assert_not result.moved
+    assert_equal row.id, result.id
     assert_equal 2, @mailboxes["INBOX"][:messages].size
   end
 
-  test "destroys the local row when the destination folder is not indexed yet" do
+  test "keeps the row and queues a sync when the destination folder is not indexed yet; the sync re-keys it" do
+    @mailboxes["INBOX"][:messages].first[:envelope] = { message_id: "<moved@example.com>" }
     start_server
     @archive.destroy!
-    row = build_message
+    @inbox.update!(last_synced_uid: 2, last_synced_at: 1.hour.ago)
+    row = @account.mail_messages.create!(mail_folder: @inbox, uid: 1, uidvalidity: 111, message_id: "<moved@example.com>")
 
-    Imap::MessageMover.call(row, to: "Archive")
-
-    assert_not MailMessage.exists?(row.id)
+    result = nil
+    assert_enqueued_with(job: MailAccountSyncJob, args: [ @account ]) { result = Imap::MessageMover.call(row, to: "Archive") }
+    assert_equal row.id, result.id
     assert_equal 1, @mailboxes["Archive"][:messages].size
+
+    Imap::MessageSync.call(@account)
+
+    assert_equal [ "Archive", 1 ], row.reload.then { |r| [ r.mail_folder.name, r.uid ] }
+    assert_equal 1, @account.mail_messages.where(message_id: "<moved@example.com>").count
   end
 
-  test "destroys the local row when the destination UIDVALIDITY differs from the indexed one" do
+  test "keeps the row and queues a sync when the destination UIDVALIDITY differs from the indexed one" do
     start_server
     @archive.update!(uidvalidity: 999)
     row = build_message
 
-    Imap::MessageMover.call(row, to: "Archive")
+    assert_enqueued_with(job: MailAccountSyncJob, args: [ @account ]) { Imap::MessageMover.call(row, to: "Archive") }
 
-    assert_not MailMessage.exists?(row.id)
+    assert_equal [ @inbox, 1 ], row.reload.then { |r| [ r.mail_folder, r.uid ] }
   end
 
   test "without MOVE it copies, flags \\Deleted and expunges just that UID" do

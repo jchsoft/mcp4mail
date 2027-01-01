@@ -178,6 +178,7 @@ module McpTools
     MOVE_MESSAGE = object(
       {
         moved: { type: "boolean", description: "Whether the message was moved" },
+        id: nullable("integer", "The message id from now on, usually unchanged; null when the message gets a new id at the next index refresh"),
         folder: { type: "string", description: "Readable name of the destination folder" },
         path: { type: "string", description: "Path of the destination folder" }
       }

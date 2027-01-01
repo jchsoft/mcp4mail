@@ -64,7 +64,7 @@ module McpTools
 
     private
       def call
-        return Hitch::MCP::Result.error("Give search_messages something to look for, or a since, until or folder to list by.") if query.blank? && !narrowed?
+        return error_result(:missing_argument, "Give search_messages something to look for, or a since, until or folder to list by.") if query.blank? && !narrowed?
 
         search_guard.admit!
         limit = McpSearchGuard.page_size(arguments["limit"])
@@ -77,7 +77,7 @@ module McpTools
         search_guard.record_rows(rows.size)
         json_result(response(rows, truncated:))
       rescue Date::Error
-        Hitch::MCP::Result.error("since and until have to be dates written as YYYY-MM-DD.")
+        error_result(:invalid_argument, "since and until have to be dates written as YYYY-MM-DD.")
       end
 
       def response(rows, truncated:)

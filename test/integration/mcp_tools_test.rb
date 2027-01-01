@@ -109,7 +109,8 @@ class McpToolsTest < ActionDispatch::IntegrationTest
     assert result["isError"]
     assert_not_includes result.to_json, other.host
     assert_not_includes result.to_json, other.username
-    assert_equal [ @user.id, "denied", other.id, 0 ], McpAuditEvent.sole.values_at(:user_id, :outcome, :mail_account_id, :rows_returned)
+    assert_equal [ @user.id, "denied", "foreign_account", other.id, 0 ],
+      McpAuditEvent.sole.values_at(:user_id, :outcome, :error_code, :mail_account_id, :rows_returned)
   end
 
   test "an account id that does not exist is refused the same way" do
@@ -128,7 +129,7 @@ class McpToolsTest < ActionDispatch::IntegrationTest
     assert result["isError"]
     assert_includes result.dig("content", 0, "text"), "Rate limit exceeded"
     event = McpAuditEvent.sole
-    assert_equal [ "rate_limited", 0, "another-client" ], event.values_at(:outcome, :rows_returned, :client_id)
+    assert_equal [ "rate_limited", "rate_limited", 0, "another-client" ], event.values_at(:outcome, :error_code, :rows_returned, :client_id)
   end
 
   test "the per-user quota does not spill over to another user" do
@@ -289,7 +290,7 @@ end
 
     assert result["isError"]
     assert_includes result.dig("content", 0, "text"), "row budget"
-    assert_equal [ "search_limited", 0 ], McpAuditEvent.sole.values_at(:outcome, :rows_returned)
+    assert_equal [ "search_limited", "search_limited", 0 ], McpAuditEvent.sole.values_at(:outcome, :error_code, :rows_returned)
   end
 
   test "search_contacts finds a person by exact name, partial name and address fragment" do
@@ -368,7 +369,7 @@ end
     assert_equal false, payload["truncated"]
     assert_equal "bob@example.com", payload["to"].sole
     assert_equal [ { "filename" => "faktura.pdf", "content_type" => "application/pdf", "size" => 12_345 } ], payload["attachments"]
-    assert_equal [ "get_message", "ok", 1 ], McpAuditEvent.sole.values_at(:tool_name, :outcome, :rows_returned)
+    assert_equal [ "get_message", "ok", 1, nil ], McpAuditEvent.sole.values_at(:tool_name, :outcome, :rows_returned, :error_code)
   ensure
     server&.stop
   end
@@ -399,11 +400,14 @@ end
     assert result["isError"]
   end
 
-  test "get_message explains a message that no longer exists" do
-    result = call_tool("get_message", id: MailMessage.maximum(:id).to_i + 1)
+  test "get_message names the unknown id, says to search again rather than retry, and audits why" do
+    id = MailMessage.maximum(:id).to_i + 1
+    result = call_tool("get_message", id:)
 
     assert result["isError"]
-    assert_includes result.dig("content", 0, "text"), "No message"
+    assert_includes result.dig("content", 0, "text"), "No message with id #{id}"
+    assert_includes result.dig("content", 0, "text"), "run search_messages again for current ids rather than retrying this one"
+    assert_equal [ "error", "message_not_found" ], McpAuditEvent.sole.values_at(:outcome, :error_code)
   end
 
   test "get_message explains when the indexed message is no longer on the server" do
@@ -417,6 +421,7 @@ end
 
     assert result["isError"]
     assert_includes result.dig("content", 0, "text"), "no longer on the server"
+    assert_equal "message_gone", McpAuditEvent.sole.error_code
   ensure
     server&.stop
   end
@@ -429,7 +434,7 @@ end
 
     assert result["isError"]
     assert_includes result.dig("content", 0, "text"), "Gmail temporarily limited access"
-    assert_equal [ "get_message", "error" ], McpAuditEvent.sole.values_at(:tool_name, :outcome)
+    assert_equal [ "get_message", "error", "service_limited" ], McpAuditEvent.sole.values_at(:tool_name, :outcome, :error_code)
   ensure
     server&.stop
   end

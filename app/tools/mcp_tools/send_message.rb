@@ -46,7 +46,7 @@ module McpTools
         original = nil
         if arguments["reply_to_message_id"]
           original = mailbox_messages.find_by(id: arguments["reply_to_message_id"])
-          return Hitch::MCP::Result.error("No message with that id in this mailbox.") if original.nil?
+          return error_result(:message_not_found, NOT_IN_MAILBOX) if original.nil?
         end
 
         composer = MessageComposer.new(
@@ -60,12 +60,14 @@ module McpTools
         OutgoingMessagesMailer.approval(outgoing, outgoing.raw_token).deliver_later
         rows_returned!(1)
         json_result(outgoing_message_id: outgoing.id, state: outgoing.state, expires_at: outgoing.expires_at.iso8601, message: WAITING)
-      rescue MessageComposer::Invalid, OutgoingMessage::LimitReached => e
-        Hitch::MCP::Result.error(e.message)
+      rescue MessageComposer::Invalid => e
+        error_result(:invalid_argument, e.message)
+      rescue OutgoingMessage::LimitReached => e
+        error_result(:send_limit_reached, e.message)
       rescue Imap::MessageBody::MessageGone
-        Hitch::MCP::Result.error("That draft is no longer on the server. Run search_messages again to get a fresh id.")
+        error_result(:message_gone, "That draft is no longer on the server. Run search_messages again to get a fresh id.")
       rescue Net::IMAP::Error, IOError, Timeout::Error, SocketError, SystemCallError => e
-        Hitch::MCP::Result.error("Could not reach the mail server (#{e.message}). Try again.")
+        error_result(:mail_server_unreachable, "Could not reach the mail server (#{e.message}). Try again.")
       end
 
       # What a saved draft already says, so the model can send it by id alone.
@@ -73,7 +75,7 @@ module McpTools
         return {} unless arguments["draft_message_id"]
 
         draft = mailbox_messages.find_by(id: arguments["draft_message_id"])
-        return Hitch::MCP::Result.error("No draft with that id in this mailbox.") if draft.nil?
+        return error_result(:draft_not_found, "No draft with that id in this mailbox.") if draft.nil?
 
         body = Imap::MessageBody.call(
           mail_account:, mail_folder: draft.mail_folder, uid: draft.uid, uidvalidity: draft.uidvalidity,

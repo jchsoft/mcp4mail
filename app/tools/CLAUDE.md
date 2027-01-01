@@ -69,7 +69,8 @@ The name, `title`, `description` and every `input_schema` description are read b
 - English, plain language, no internal jargon.
 - Say what it returns and which tool gives the ids it needs ("the message id from search_messages").
 - Say the limits in the description (row caps, size caps) and what to do when hit ("narrow the query rather than asking for a bigger limit").
-- Error results are instructions: tell the model the next step ("Run search_messages again to get a fresh id"), not an error code. Rescue the IMAP failures (`Net::IMAP::Error`, `IOError`, `Timeout::Error`, `SocketError`, `SystemCallError`) and the service's own errors into `Hitch::MCP::Result.error`, as the existing tools do.
+- Error results are instructions: tell the model the next step ("Run search_messages again to get a fresh id"), not an error code. Rescue the IMAP failures (`Net::IMAP::Error`, `IOError`, `Timeout::Error`, `SocketError`, `SystemCallError`) and the service's own errors, as the existing tools do.
+- Return every error through `error_result(:code, message)` (`ApplicationTool`), never `Hitch::MCP::Result.error` directly. The code (one of `McpAuditEvent::ERROR_CODES`, add one there for a new kind of failure) goes on the call's audit event as `error_code`, so the audit says which failure happened, not only that one did. An error returned without a code is audited as `unclassified`, one raised as `exception`.
 - `title` is what a person sees, in MCP clients and in the activity list ("Search messages").
 
 Keep results small. `search_messages` returns headers only because one answer full of bodies would fill the model's context and leave it useless for the rest of the conversation.

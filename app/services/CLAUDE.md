@@ -7,7 +7,7 @@ The IMAP boundary, plus the few services that sit next to it (`Smtp::*`, `Messag
 `Imap::Connection.open(mail_account) { |imap| ... }` is the only place `Net::IMAP.new` is called. No controller, job, model or tool opens a connection itself. It gives every caller, for free:
 
 - STARTTLS when the account asks for it, then LOGIN;
-- one timeout (`TIMEOUT`, 15 s) over the whole session, because net-imap's own `open_timeout` stops at the handshake and a server that goes quiet after LOGIN would hang a web worker;
+- a timeout per phase, because net-imap's own `open_timeout` stops at the handshake and a server that goes quiet after LOGIN would hang a web worker: `LOGIN_TIMEOUT` (10 s) for connect + LOGIN, `TIMEOUT` (15 s) for the caller's block, `LOGOUT_TIMEOUT` (2 s) for LOGOUT. Gmail alone can spend 6 s logging in, so one budget for all of it left too little for the commands;
 - LOGOUT and disconnect in `ensure`, even on an exception;
 - `last_connected_at` / `last_error` on a saved account, whichever service connected.
 
@@ -35,7 +35,7 @@ Each source yields `Candidate`s, and `Prober` confirms them by actually logging 
 - `message_headers`: one FETCH response into `MailMessage` attributes, all charsets (including undeclared Windows-1250) to UTF-8.
 - `message_body`: one message's text, fetched live (bodies are never stored) with `BODY.PEEK[]` so reading never sets `\Seen`.
 - `message_attachment`: one attachment's bytes, by the same depth-first index `message_headers` stored.
-- Writes, each used only by a write tool: `draft_saver`, `folder_creator`, `flag_setter`, `message_mover`. Each mirrors its change into the local index so a search right after sees it.
+- Writes, each used only by a write tool: `draft_saver`, `folder_creator`, `flag_setter`, `message_mover`. Each mirrors its change into the local index so a search right after sees it. `message_mover` and `flag_setter` raise `UncertainWrite` when the connection fails after the write command went out: the change may have happened, and `ApplicationTool` tells the model to check instead of retrying, reports it and enqueues `MailAccountSyncJob`.
 
 ## Failures are raised, not swallowed
 

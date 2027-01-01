@@ -45,7 +45,7 @@ module McpTools
 
     private
       def call
-        return Hitch::MCP::Result.error("Give search_contacts a name or an address to look for.") if terms.empty?
+        return error_result(:missing_argument, "Give search_contacts a name or an address to look for.") if terms.empty?
 
         search_guard.admit!
         rows = contact_rows.map { |row| contact(row) }

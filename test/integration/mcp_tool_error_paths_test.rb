@@ -7,6 +7,7 @@ require "hitch/mcp/test_helper"
 class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
   include Hitch::MCP::TestHelper
   include ActionMailer::TestHelper
+  include FakeMailHost
 
   GONE = "This message is no longer on the server. Run search_messages again to get a fresh id."
   UNREACHABLE = "Could not reach the mail server"
@@ -38,6 +39,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
       assert result["isError"], name
       assert_equal GONE, text_of(result), name
+      assert_equal "message_gone", McpAuditEvent.last.error_code, name
     end
   end
 
@@ -50,6 +52,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
     attachment = call_tool("get_attachment", message_id: @message.id, attachment_index: 0, inline: true)
 
     assert_equal [ true, GONE ], [ message["isError"], text_of(message) ]
+    assert_equal [ "message_gone" ] * 2, McpAuditEvent.order(:id).pluck(:error_code)
     assert_equal [ true, "This message or attachment is no longer on the server. Run search_messages again to get a fresh id." ],
       [ attachment["isError"], text_of(attachment) ]
   end
@@ -65,6 +68,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
     assert_match "The mail server refused the move to Trash", text_of(trash)
     assert_match "The mail server refused the move:", text_of(move)
     assert_equal [ true, true ], [ trash["isError"], move["isError"] ]
+    assert_equal [ "server_refused" ] * 2, McpAuditEvent.order(:id).pluck(:error_code)
     assert_equal @inbox.id, @message.reload.mail_folder_id
   end
 
@@ -93,7 +97,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
     assert result["isError"]
     assert_equal Hitch::MCP::Protocol::GENERIC_TOOL_ERROR, text_of(result)
-    assert_equal "error", McpAuditEvent.sole.outcome
+    assert_equal [ "error", "exception" ], McpAuditEvent.sole.values_at(:outcome, :error_code)
     assert_empty @message.reload.flags
   end
 
@@ -118,7 +122,61 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
       assert result["isError"], name
       assert_includes text_of(result), UNREACHABLE, name
+      assert_equal "mail_server_unreachable", McpAuditEvent.last.error_code, name
     end
+  end
+
+  # slow server: the write went out, its confirmation did not come back in time
+
+  test "move_message says the move may have happened, reports it and refreshes the index when the OK comes too late" do
+    start_account(**MOVE_SERVER, capabilities: "IMAP4rev1 UIDPLUS MOVE", writable: true, delays: { move: 2 })
+
+    result = reports = nil
+    stub_const(Imap::Connection, :TIMEOUT, 0.5) do
+      assert_enqueued_with(job: MailAccountSyncJob, args: [ @account ]) do
+        reports = refusal_reports { result = call_tool("move_message", account_id: @account.id, message_id: @message.id, folder: "Archive") }
+      end
+    end
+
+    assert result["isError"]
+    assert_equal McpTools::ApplicationTool::UNCERTAIN_WRITE, text_of(result)
+    assert_equal "uncertain_write", McpAuditEvent.sole.error_code
+    assert_equal 1, @mailboxes["Archive"][:messages].size
+    assert_empty @mailboxes["INBOX"][:messages]
+    error, data = reports.sole
+    assert_kind_of Imap::UncertainWrite, error
+    assert_equal [ "move_message", @account.id, "127.0.0.1" ], data.values_at(:tool, :mail_account_id, :host)
+    assert_operator data[:elapsed_ms], :>=, 500
+  end
+
+  test "set_flags says the change may have happened when the STORE is not confirmed in time" do
+    start_account(writable: true, delays: { store: 2 })
+
+    result = reports = nil
+    stub_const(Imap::Connection, :TIMEOUT, 0.5) do
+      assert_enqueued_with(job: MailAccountSyncJob, args: [ @account ]) do
+        reports = refusal_reports { result = call_tool("set_flags", account_id: @account.id, message_id: @message.id, flagged: true) }
+      end
+    end
+
+    assert_equal [ true, McpTools::ApplicationTool::UNCERTAIN_WRITE ], [ result["isError"], text_of(result) ]
+    assert_equal [ "\\Flagged" ], @mailboxes["INBOX"][:messages].sole[:flags]
+    assert_equal "set_flags", reports.sole.last[:tool]
+  end
+
+  test "a write tool that times out before sending anything says try again and is reported" do
+    start_account(**MOVE_SERVER, writable: true, delays: { login: 2 })
+
+    result = nil
+    reports = stub_const(Imap::Connection, :LOGIN_TIMEOUT, 0.3) do
+      refusal_reports { result = call_tool("trash_message", account_id: @account.id, message_id: @message.id) }
+    end
+
+    assert_includes text_of(result), UNREACHABLE
+    assert_includes text_of(result), "Try again"
+    assert_kind_of Timeout::Error, reports.sole.first
+    assert_equal "trash_message", reports.sole.last[:tool]
+    assert_no_enqueued_jobs(only: MailAccountSyncJob)
   end
 
   # get_message
@@ -147,6 +205,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
     assert_equal @message.subject, OutgoingMessage.find(JSON.parse(text_of(ok))["outgoing_message_id"]).subject.delete_prefix("Re: ")
     assert unknown["isError"]
     assert_equal "No message with that id in this mailbox.", text_of(unknown)
+    assert_equal "message_not_found", McpAuditEvent.last.error_code
     assert_equal 1, OutgoingMessage.count
   end
 
@@ -170,6 +229,7 @@ class McpToolErrorPathsTest < ActionDispatch::IntegrationTest
 
     assert result["isError"]
     assert_equal "No draft with that id in this mailbox.", text_of(result)
+    assert_equal "draft_not_found", McpAuditEvent.sole.error_code
   end
 
   test "send_message says so when the draft is gone from the server" do

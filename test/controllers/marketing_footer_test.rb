@@ -2,6 +2,7 @@ require "test_helper"
 
 class MarketingFooterTest < ActionDispatch::IntegrationTest
   SELF_HOSTING_URL = "https://github.com/jchsoft/mcp4mail/blob/main/docs/self-hosting.md".freeze
+  GLAMA_URL = "https://glama.ai/mcp/connectors/online.mcp4mail/mcp4mail".freeze
 
   test "the closing CTA carries the design's two buttons and points into the app" do
     get root_url
@@ -64,6 +65,14 @@ class MarketingFooterTest < ActionDispatch::IntegrationTest
 
     get root_url(locale: :cs)
     assert_select "footer a[href=?]", guides_path, text: "Návody k nastavení"
+  end
+
+  test "the footer links back to the Glama connector listing in both locales" do
+    %i[en cs].each do |locale|
+      get root_url(locale: locale)
+
+      assert_select "footer a[href=?]", GLAMA_URL, text: "Glama"
+    end
   end
 
   test "the footer carries its own locale switcher, reflecting the current locale" do

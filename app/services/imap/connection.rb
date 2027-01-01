@@ -10,8 +10,12 @@ module Imap
   class Connection
     # net-imap's own open_timeout only bounds the TCP connect + TLS handshake, not LOGIN
     # or any later command, so a server that stops responding after that would otherwise
-    # hang the caller (e.g. a web worker) indefinitely.
+    # hang the caller (e.g. a web worker) indefinitely. Each phase has its own budget:
+    # Gmail alone can spend 6 s on connect + LOGIN, and that must not eat the time the
+    # commands after it need. The worst case for a web request is the sum of the three.
+    LOGIN_TIMEOUT = 10
     TIMEOUT = 15
+    LOGOUT_TIMEOUT = 2
 
     def self.open(mail_account, timeout: TIMEOUT, &block)
       new(mail_account, timeout: timeout).open(&block)
@@ -25,18 +29,18 @@ module Imap
     def open
       imap = nil
 
-      result = Timeout.timeout(timeout) do
+      Timeout.timeout(LOGIN_TIMEOUT) do
         imap = MailHost.imap(
           mail_account.host,
           port: mail_account.port,
           ssl: mail_account.ssl,
-          open_timeout: timeout
+          open_timeout: LOGIN_TIMEOUT
         )
         imap.starttls if mail_account.starttls
         imap.login(mail_account.username, mail_account.password)
         log_capabilities(imap)
-        yield imap
       end
+      result = Timeout.timeout(timeout) { yield imap }
 
       record_success
       result
@@ -58,11 +62,13 @@ module Imap
 
     attr_reader :mail_account, :timeout
 
+    # The work is done (or failed) by now, so LOGOUT is a courtesy: a server that stalls on
+    # it is cut off after LOGOUT_TIMEOUT instead of holding the caller's thread.
     def close(imap)
       return unless imap
 
       begin
-        imap.logout
+        Timeout.timeout(LOGOUT_TIMEOUT) { imap.logout }
       rescue StandardError
         nil
       ensure

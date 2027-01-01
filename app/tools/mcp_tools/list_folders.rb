@@ -30,7 +30,7 @@ module McpTools
         rows_returned!(folders.size)
         json_result(folders: folders)
       rescue Net::IMAP::Error, IOError, Timeout::Error, SocketError, SystemCallError => e
-        Hitch::MCP::Result.error("Could not reach the mail server (#{e.message}). Try again.")
+        unreachable(e)
       end
 
       def describe(imap, folder)

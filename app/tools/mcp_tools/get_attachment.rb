@@ -47,15 +47,15 @@ module McpTools
 
     private
       def call
-        return Hitch::MCP::Result.error("Give get_attachment a message_id and attachment_index.") if arguments["message_id"].blank? || arguments["attachment_index"].nil?
-        return Hitch::MCP::Result.error("No attachment at that index.") if arguments["attachment_index"].negative?
+        return error_result(:missing_argument, "Give get_attachment a message_id and attachment_index.") if arguments["message_id"].blank? || arguments["attachment_index"].nil?
+        return error_result(:attachment_not_found, "No attachment at that index.") if arguments["attachment_index"].negative?
 
         message = MailMessage.for_user(current_user).find_by(id: arguments["message_id"])
-        return Hitch::MCP::Result.error("No message with that id.") if message.nil?
+        return error_result(:message_not_found, message_not_found(arguments["message_id"])) if message.nil?
 
         attachment = message.attachments[arguments["attachment_index"]]
-        return Hitch::MCP::Result.error("No attachment at that index.") if attachment.nil?
-        return Hitch::MCP::Result.error(too_large_message(attachment["size"])) if attachment["size"].to_i > MAX_ATTACHMENT_BYTES
+        return error_result(:attachment_not_found, "No attachment at that index.") if attachment.nil?
+        return error_result(:attachment_too_large, too_large_message(attachment["size"])) if attachment["size"].to_i > MAX_ATTACHMENT_BYTES
 
         inline? ? inline_result(message, attachment) : url_result(message, attachment)
       end
@@ -72,11 +72,11 @@ module McpTools
       # Checked twice: the indexed size refuses without an IMAP round trip, the decoded size
       # catches an index that under-reports.
       def inline_result(message, attachment)
-        return Hitch::MCP::Result.error(too_large_inline_message(attachment["size"])) if attachment["size"].to_i > MAX_INLINE_BYTES
+        return error_result(:attachment_too_large, too_large_inline_message(attachment["size"])) if attachment["size"].to_i > MAX_INLINE_BYTES
 
         fetched = fetch_attachment(message)
-        return Hitch::MCP::Result.error(gone_message) if fetched.nil?
-        return Hitch::MCP::Result.error(too_large_inline_message(fetched.body.bytesize)) if fetched.body.bytesize > MAX_INLINE_BYTES
+        return error_result(:message_gone, gone_message) if fetched.nil?
+        return error_result(:attachment_too_large, too_large_inline_message(fetched.body.bytesize)) if fetched.body.bytesize > MAX_INLINE_BYTES
 
         rows_returned!(1)
         json_result(metadata(message, attachment).merge(
@@ -86,9 +86,9 @@ module McpTools
           content_base64: Base64.strict_encode64(fetched.body)
         ))
       rescue Imap::MessageAttachment::MessageGone
-        Hitch::MCP::Result.error(gone_message)
+        error_result(:message_gone, gone_message)
       rescue Net::IMAP::Error, IOError, Timeout::Error, SocketError, SystemCallError => e
-        Hitch::MCP::Result.error("Could not reach the mail server (#{e.message}). Try again.")
+        unreachable(e)
       end
 
       def metadata(message, attachment)

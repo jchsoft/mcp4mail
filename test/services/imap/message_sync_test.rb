@@ -170,12 +170,96 @@ test "drops index rows of messages expunged on the server" do
   start_server
   Imap::MessageSync.call(account)
 
+  id = account.mail_messages.find_by!(uid: 2).id
   @mailboxes["INBOX"][:messages].reject! { |m| m[:uid] == 2 }
   Imap::MessageSync.call(account)
+
+  assert_not MailMessage.exists?(id)
 
   assert_equal [ 1, 5 ], uids_in("INBOX")
   assert_equal [ 3 ], uids_in("Sent")
 end
+
+  def move_on_server(uid, from:, to:, new_uid:)
+    message = @mailboxes[from][:messages].find { |m| m[:uid] == uid }
+    @mailboxes[from][:messages].delete(message)
+    @mailboxes[to][:messages] << message.merge(uid: new_uid)
+  end
+
+  def row_with_message_id(message_id)
+    account.mail_messages.find_by!(message_id: message_id)
+  end
+
+  test "a message moved in another client keeps its id when the destination is synced after the source" do
+    start_server
+    Imap::MessageSync.call(account)
+    id = row_with_message_id("<2@example.com>").id
+
+    move_on_server(2, from: "INBOX", to: "Sent", new_uid: 7)
+    Imap::MessageSync.call(account)
+
+    row = MailMessage.find(id)
+    assert_equal [ "Sent", 7, 222 ], [ row.mail_folder.name, row.uid, row.uidvalidity ]
+    assert_equal [ 1, 5 ], uids_in("INBOX")
+    assert_equal [ 3, 7 ], uids_in("Sent")
+    assert_equal 1, account.mail_messages.where(message_id: "<2@example.com>").count
+  end
+
+  test "a message moved in another client keeps its id when the destination is synced before the source" do
+    start_server
+    Imap::MessageSync.call(account)
+    id = row_with_message_id("<3@example.com>").id
+
+    move_on_server(3, from: "Sent", to: "INBOX", new_uid: 9)
+    Imap::MessageSync.call(account)
+
+    row = MailMessage.find(id)
+    assert_equal [ "INBOX", 9, 111 ], [ row.mail_folder.name, row.uid, row.uidvalidity ]
+    assert_equal [ 1, 2, 5, 9 ], uids_in("INBOX")
+    assert_empty uids_in("Sent")
+  end
+
+  test "a move whose two halves land in different syncs still keeps the id" do
+    start_server
+    Imap::MessageSync.call(account)
+    id = row_with_message_id("<1@example.com>").id
+
+    @mailboxes["Sent"][:messages] << @mailboxes["INBOX"][:messages].first.merge(uid: 8)
+    Imap::MessageSync.call(account)
+    @mailboxes["INBOX"][:messages].shift
+    Imap::MessageSync.call(account)
+
+    assert_equal [ "Sent", 8 ], MailMessage.find(id).then { |row| [ row.mail_folder.name, row.uid ] }
+    assert_equal 1, account.mail_messages.where(message_id: "<1@example.com>").count
+  end
+
+  test "a message deleted in another client is gone, even when an older copy lives in another folder" do
+    @mailboxes["Sent"][:messages] << imap_message(1).merge(uid: 4)
+    start_server
+    Imap::MessageSync.call(account)
+    Imap::MessageSync.call(account) # INBOX is seen again after the copy was indexed, so the copy is no successor
+    inbox_id = account.mail_folders.find_by!(name: "INBOX").mail_messages.find_by!(uid: 1).id
+    copy_id = account.mail_folders.find_by!(name: "Sent").mail_messages.find_by!(uid: 4).id
+
+    @mailboxes["INBOX"][:messages].shift
+    Imap::MessageSync.call(account)
+
+    assert_not MailMessage.exists?(inbox_id)
+    assert_equal [ "Sent", 4 ], MailMessage.find(copy_id).then { |row| [ row.mail_folder.name, row.uid ] }
+  end
+
+  test "a moved message without a Message-ID is indexed again under a new id" do
+    @mailboxes["INBOX"][:messages] = [ imap_message(1, message_id: nil) ]
+    start_server
+    Imap::MessageSync.call(account)
+    id = account.mail_folders.find_by!(name: "INBOX").mail_messages.sole.id
+
+    move_on_server(1, from: "INBOX", to: "Sent", new_uid: 6)
+    Imap::MessageSync.call(account)
+
+    assert_not MailMessage.exists?(id)
+    assert_equal [ 3, 6 ], uids_in("Sent")
+  end
 
   test "re-imports the folder when the server changes UIDVALIDITY" do
     start_server
@@ -266,6 +350,7 @@ end
   test "on Gmail new mail is indexed once and an archived message that gets a label leaves All Mail" do
     start_gmail_server
     Imap::MessageSync.call(account)
+    archived_id = account.mail_messages.find_by!(message_id: "<archived@example.com>").id
 
     @server.add_gmail_message(labels: %w[INBOX], message_id: "<new@example.com>", envelope: { subject: "New arrival" })
     archived = @mailboxes["[Gmail]/All Mail"][:messages].find { |m| m.dig(:envelope, :message_id) == "<archived@example.com>" }
@@ -275,6 +360,7 @@ end
     assert_equal [ "Archived quarterly report", "Labelled twice", "New arrival", "Starred and important" ], subjects_in("INBOX")
     assert_empty subjects_in("[Gmail]/All Mail")
     assert_equal 1, account.mail_messages.search("quarterly").count
+    assert_equal [ "INBOX", 99 ], MailMessage.find(archived_id).then { |row| [ row.mail_folder.name, row.uid ] }, "the labelled copy keeps the All Mail row's id"
   end
 
   test "a server without X-GM-EXT-1 still syncs its All and Flagged folders" do

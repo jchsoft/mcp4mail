@@ -87,6 +87,10 @@ test:
 production:
   primary: &primary_production
     <<: *default
+    # With SOLID_QUEUE_IN_PUMA the job threads share these pools with the web threads: Puma's
+    # RAILS_MAX_THREADS, 3 worker threads (config/queue.yml) and 3 for the dispatcher, scheduler
+    # and heartbeat.
+    max_connections: <%= ENV.fetch("RAILS_MAX_THREADS", 3).to_i + 6 %>
     database: mcp4mail_production
     host: <%= ENV["MCP4MAIL_DATABASE_HOST"] %>
     username: mcp4mail

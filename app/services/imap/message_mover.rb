@@ -3,8 +3,12 @@ module Imap
   # index. The destination is a folder path, its readable name, or a special-use name
   # (Archive, Trash, ...). UID MOVE is used where the server has MOVE; otherwise the message
   # is copied, flagged \Deleted and removed with UID EXPUNGE, which touches nothing else.
+  # A connection lost once the move was sent raises UncertainWrite: it may have happened.
+  #
+  # The result's id is the message's id after the move: the same row, re-keyed to the new UID,
+  # or nil on Gmail when the destination already indexes the message (see #reindex).
   class MessageMover
-    Result = Struct.new(:folder, :moved, keyword_init: true)
+    Result = Struct.new(:folder, :moved, :id, keyword_init: true)
 
     class FolderNotFound < StandardError; end
     class MessageGone < StandardError; end
@@ -30,15 +34,18 @@ module Imap
 
     def call
       account = message.mail_account
-      Connection.open(account) do |imap|
-        target = resolve(FolderLister.new(account).list(imap))
-        source = message.mail_folder
-        return Result.new(folder: target.name, moved: false) if target.name == source.name
+      UncertainWrite.guard do |write|
+        Connection.open(account) do |imap|
+          target = resolve(FolderLister.new(account).list(imap))
+          source = message.mail_folder
+          return Result.new(folder: target.name, moved: false, id: message.id) if target.name == source.name
 
-        select_source(imap)
-        assigned = transfer(imap, target.name)
-        reindex(target, assigned)
-        Result.new(folder: target.name, moved: true)
+          select_source(imap)
+          write.sent!
+          assigned = transfer(imap, target.name)
+          reindex(target, assigned)
+          Result.new(folder: target.name, moved: true, id: (message.id unless message.destroyed?))
+        end
       end
     end
 
@@ -91,8 +98,10 @@ module Imap
         [ data.uidvalidity, data.assigned_uids.numbers.first ]
       end
 
-      # With the new UID the row follows the message; without it the row is dropped and the
-      # next sync of the destination imports the message again.
+      # With the new UID the row follows the message. Without it - the destination is not indexed
+      # yet, its UIDVALIDITY changed or the server did not say - the row stays where it was and a
+      # sync is queued: MessageSync sees the message vanish from the source and appear in the
+      # destination, and re-keys this row, so its id stays valid.
       #
       # On Gmail folders are labels and one message has a row per label (see MessageSync): a move
       # out of a label only drops that label, a move to Trash removes every label, and a row
@@ -109,7 +118,7 @@ module Imap
         if assigned && folder && folder.uidvalidity == assigned.first
           message.update!(mail_folder: folder, uid: assigned.last, uidvalidity: folder.uidvalidity)
         else
-          message.destroy!
+          MailAccountSyncJob.perform_later(message.mail_account)
         end
       end
 

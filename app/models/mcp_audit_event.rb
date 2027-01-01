@@ -4,6 +4,17 @@ class McpAuditEvent < ApplicationRecord
   # sent and discarded are the owner's answer to a send_message waiting for approval.
   OUTCOMES = %w[ok error denied rate_limited search_limited sent discarded].freeze
 
+  # Why a tool call did not end ok: outcome says that it failed, error_code says which of the
+  # tool's failures it was. Tools set it through McpTools::ApplicationTool#error_result.
+  ERROR_CODES = %w[
+    missing_argument invalid_argument
+    message_not_found draft_not_found attachment_not_found outgoing_not_found folder_not_found
+    message_gone attachment_too_large cannot_move_safely send_limit_reached
+    server_refused mail_server_unreachable service_limited uncertain_write
+    read_only_mailbox permission_off foreign_account rate_limited search_limited
+    exception unclassified
+  ].freeze
+
   # How many events the activity list shows per mailbox. Long enough to cover a session's
   # worth of calls, short enough to stay a glance rather than a log.
   RECENT_LIMIT = 20
@@ -20,6 +31,7 @@ class McpAuditEvent < ApplicationRecord
   validates :tool_name, presence: true
   validates :client_id, presence: true
   validates :outcome, inclusion: { in: OUTCOMES }
+  validates :error_code, inclusion: { in: ERROR_CODES }, allow_nil: true
   validates :rows_returned, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
 
   # { mail_account_id => count }, so the mailboxes page asks once for every account
@@ -28,12 +40,13 @@ class McpAuditEvent < ApplicationRecord
     where(created_at: since..).where.not(mail_account_id: nil).group(:mail_account_id).count
   end
 
-  def self.record!(context:, tool_name:, outcome:, mail_account_id: nil, rows_returned: 0, duration_ms: nil)
+  def self.record!(context:, tool_name:, outcome:, error_code: nil, mail_account_id: nil, rows_returned: 0, duration_ms: nil)
     create!(
       user: context.principal,
       mail_account_id:,
       tool_name:,
       outcome:,
+      error_code:,
       rows_returned:,
       duration_ms:,
       client_id: context.client_id,
