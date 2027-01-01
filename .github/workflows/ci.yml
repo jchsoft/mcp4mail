@@ -162,3 +162,24 @@ jobs:
           path: ${{ github.workspace }}/tmp/screenshots
           retention-days: 14
           if-no-files-found: ignore
+
+  dependabot-merge:
+    # Dependabot's minor and patch updates merge once every job above is green.
+    # A major version stays open: someone reads its changelog first.
+    needs: [scan_ruby, scan_js, lint, test, system-test]
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Read Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v3
+
+      - name: Merge minor and patch updates
+        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+        run: gh pr merge --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
